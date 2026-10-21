@@ -1,0 +1,37 @@
+﻿.gradle/
+.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
+
+.env
+.env.*
+!.env.example
+node_modules/
+
+# Private Android signing material and local configuration
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+
+# Personal journal files and exported application packages
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.apk
+*.aab
+*.log
+/.personal/
+/.verification/
+/backups/
+
+# Operating system metadata
+.DS_Store
+Thumbs.db
