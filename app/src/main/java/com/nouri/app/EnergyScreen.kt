@@ -78,6 +78,7 @@ internal fun DailyHealthPanel(date: LocalDate) {
     var summary by remember(date) { mutableStateOf(HealthSummary(date)) }
     var busy by remember(date) { mutableStateOf(false) }
     var generation by remember { mutableIntStateOf(0) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     fun refresh() {
         val request = ++generation
         scope.launch {
@@ -100,12 +101,15 @@ internal fun DailyHealthPanel(date: LocalDate) {
             Text("Food energy: ${summary.nutrition?.roundToInt()?.let { "$it kcal" } ?: "No accessible data"}")
             Text("Steps: ${summary.steps ?: "No accessible data"}")
             Text("Total energy burned: ${summary.burned?.roundToInt()?.let { "$it kcal" } ?: "No accessible data"}")
-            Text("Health Connect food energy is shown separately from Nouri meals to avoid counting the same meal twice. Burned calories are not added to your target.")
-            if (summary.weight != null || summary.height != null) {
-                Text("Latest available measurements (not limited to selected day):")
-                summary.weight?.let { Text("Weight: ${"%.1f".format(it)} kg · ${summary.weightAt?.atZone(ZoneId.systemDefault())?.toLocalDate()}") }
-                summary.height?.let { Text("Height: ${"%.1f".format(it)} cm · ${summary.heightAt?.atZone(ZoneId.systemDefault())?.toLocalDate()}") }
-                Text("Measurements do not overwrite your profile. Update Profile to use them in your calorie estimate.")
+            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide health details" else "Show health details") }
+            if (expanded) {
+                Text("Health Connect food energy is shown separately from Nouri meals to avoid counting the same meal twice. Burned calories are not added to your target.")
+                if (summary.weight != null || summary.height != null) {
+                    Text("Latest available measurements (not limited to selected day):")
+                    summary.weight?.let { Text("Weight: ${"%.1f".format(it)} kg · ${summary.weightAt?.atZone(ZoneId.systemDefault())?.toLocalDate()}") }
+                    summary.height?.let { Text("Height: ${"%.1f".format(it)} cm · ${summary.heightAt?.atZone(ZoneId.systemDefault())?.toLocalDate()}") }
+                    Text("Measurements do not overwrite your profile. Update Profile to use them in your calorie estimate.")
+                }
             }
             summary.message?.let { Text(it) }
             OutlinedButton(enabled = !busy, onClick = ::refresh) { Text("Refresh health summary") }

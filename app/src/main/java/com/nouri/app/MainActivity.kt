@@ -99,7 +99,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
                     Column(Modifier.padding(padding)) {
                         when (tab) {
                             0 -> Today(state, date, { dateText = it.toString() }, { editing = it })
-                            1 -> Trends(state)
+                            1 -> Trends(state) { dateText = it.toString(); tab = 0 }
                             2 -> HealthScreen()
                             else -> ProfileScreen(state.profile!!, vm, appearance) {
                                 appearance = it
@@ -173,37 +173,34 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
 @Composable private fun Today(state: AppState, date: LocalDate, changeDate: (LocalDate) -> Unit, edit: (Entry) -> Unit) {
     val p = state.profile!!
     val entries = state.entries.filter { it.date == date.toString() }
+    val context = LocalContext.current
+    var calendar by remember { mutableStateOf<DatePickerDialog?>(null) }
+    DisposableEffect(Unit) { onDispose { calendar?.dismiss() } }
     Page {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { changeDate(date.minusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day") }
             Text(date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")), Modifier.weight(1f))
             IconButton(onClick = { changeDate(date.plusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day") }
         }
+        OutlinedButton(onClick = {
+            calendar?.dismiss()
+            calendar = DatePickerDialog(context, { _, year, month, day -> changeDate(LocalDate.of(year, month + 1, day)) },
+                date.year, date.monthValue - 1, date.dayOfMonth).apply { show() }
+        }) { Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp)); Text("Jump to date") }
         if (date != LocalDate.now()) TextButton(onClick = { changeDate(LocalDate.now()) }) { Text("Back to today") }
         Panel {
             Text("Welcome, ${p.name}")
-            Title("One mindful choice at a time.")
-            if (p.trackCalories) {
-                Title("${entries.calories()} / ${p.calories} kcal")
-                LinearProgressIndicator(progress = { (entries.calories().toFloat() / p.calories).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                Text("Your target is a guide. Every day can look different.")
-            } else { Title("${entries.calories()} kcal eaten"); Text("${entries.size} foods logged in Nouri. Enable targets in Profile to compare with a goal.") }
-            if (p.trackCalories) Text(if (entries.calories() <= p.calories) "${p.calories - entries.calories()} kcal remaining against your chosen target" else "${entries.calories() - p.calories} kcal above your chosen target")
+            if (p.trackCalories && p.calories > 0) CalorieRing(entries.calories(), p.calories)
+            else { Title("${entries.calories()} kcal eaten"); Text("${entries.size} foods logged in Nouri. Enable targets in Profile to compare with a goal.") }
             Text("Recorded foods only; missing meals are not counted.")
         }
-        DailyHealthPanel(date)
-        if (p.trackCalories) {
-            Title("Daily balance")
-            Text("Protein  ${entries.sumOf { it.protein * it.servings }.roundToInt()} / ${p.protein} g")
-            Text("Carbs  ${entries.sumOf { it.carbs * it.servings }.roundToInt()} / ${p.carbs} g")
-            Text("Fat  ${entries.sumOf { it.fat * it.servings }.roundToInt()} / ${p.fat} g")
-        }
+        MacroEnergyShare(entries)
         Title("Your meals")
         if (entries.isEmpty()) Text("Nothing logged yet. Tap Log food when you're ready.")
         listOf("Breakfast", "Lunch", "Dinner", "Snack").forEach { meal ->
             val group = entries.filter { it.meal == meal }
             if (group.isNotEmpty()) {
-                Text(meal, fontWeight = FontWeight.Bold)
+                Text("$meal · ${group.calories()} kcal", fontWeight = FontWeight.Bold)
                 group.forEach { entry ->
                     Card(onClick = { edit(entry) }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
@@ -217,6 +214,9 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
                 }
             }
         }
+        MacroBreakdown(entries, p, showShare = false)
+        SliceChart("Calories by meal", entries.mealSlices(), "Share of calories from foods recorded for $date.")
+        DailyHealthPanel(date)
         Spacer(Modifier.height(90.dp))
     }
 }
@@ -366,6 +366,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
     var savingFood by remember { mutableStateOf(false) }
     var savedFood by rememberSaveable(entry.id) { mutableStateOf(false) }
     var copying by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var calendar by remember { mutableStateOf<DatePickerDialog?>(null) }
     DisposableEffect(Unit) { onDispose { calendar?.dismiss() } }
@@ -402,29 +403,11 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
         Text("Copies the servings and meal type shown above. Your original entry stays on its original date.")
         OutlinedButton(enabled = valid && targetDate != null && !copying, onClick = { copying = true; repeat(current(), targetDate!!) }) { Text(if (copying) "Copying…" else "Copy food to selected date") }
         HorizontalDivider()
-        OutlinedButton(onClick = delete) { Text("Delete entry") }
+        OutlinedButton(onClick = { confirmDelete = true }) { Text("Delete entry") }
         Spacer(Modifier.height(24.dp))
     }
-}
-
-@Composable private fun Trends(state: AppState) {
-    val days = (6L downTo 0L).map { LocalDate.now().minusDays(it) }
-    val recent = state.entries.filter { it.date in days.map(LocalDate::toString) }
-    Page {
-        Title("Your last seven days")
-        Text("Small patterns are more useful than perfect days.")
-        if (recent.isEmpty()) Panel { Text("Your story starts with your first entry. Trends will appear as you log meals.") }
-        else {
-            Panel {
-                Title("${recent.size} foods logged")
-                if (state.profile!!.trackCalories) Text("${recent.calories() / days.count { day -> recent.any { it.date == day.toString() } }} kcal average per logged day")
-                Text("Days without entries are incomplete, not zero-intake days.")
-            }
-            days.forEach { day ->
-                val entries = recent.filter { it.date == day.toString() }
-                Text("${day.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}: " +
-                    if (entries.isEmpty()) "No entries" else if (state.profile!!.trackCalories) "${entries.calories()} kcal · ${entries.size} foods" else "${entries.size} foods")
-            }
-        }
-    }
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete this food?") }, text = { Text("Remove ${entry.name} from ${entry.date}? Your food library stays unchanged.") },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; delete() }) { Text("Delete food") } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep food") } })
 }
