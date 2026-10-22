@@ -1,4 +1,4 @@
-﻿# Nouri — personal Android meal journal
+# Nouri — personal Android meal journal
 
 Nouri runs on your phone. No backend, API token, local AI model or computer is needed for daily use. This is a personal project, with no Play Store release planned.
 
@@ -35,13 +35,33 @@ Tap a food in the journal to open its editor:
 These actions do not require an API, backend or AI chat. Version 0.4.2 adds calendar selection and updates the existing installation without a database schema change.
 ## Barcode logging
 
-Open **Log food → Scan a product barcode**. Scan the package or enter its digits, then review the result. Open Food Facts lookup needs internet but no API key or backend. Camera scanning uses Google Play services and may download its scanner module on first use; manual entry remains available if scanning is unavailable.
+Open **Log food → Scan a product barcode**. Scan the package or enter its digits, then review the result. Open Food Facts lookup needs internet but no API key or backend. Camera scanning now uses CameraX and the bundled ML Kit model, so it does not need a scanner-module download. Allow camera access when asked; manual entry remains available if scanning is unavailable.
 
 Values are per 100 g (or 100 ml for liquids), not per package. For 30 g, set the amount/multiplier to `0.3`. Check the package label. Products with missing nutrition cannot be imported as zero; create a custom food from the label instead. The [Open Food Facts database](https://world.openfoodfacts.org/data) is community supplied under ODbL; imported meals retain the product URL and attribution.
 
+## Calories, BMI and appearance (v0.5.0)
+
+Today always shows the calories in your recorded Nouri foods, including fractional servings. With targets enabled it also shows remaining/above-target calories. Missing meals are not counted. Health Connect food energy is displayed separately: adding two journals could count the same meal twice. Total energy burned is informational and is not added to the food target.
+
+Go to **Profile → Edit profile, preferences & targets**. Enter your current adult measurements and activity, choose the Female/Male equation or Range, then select maintenance, gradual loss or gradual gain. Tap **Use estimate as my target**, review the values, and **Save profile**. The estimate uses the [Mifflin–St Jeor equation](https://pubmed.ncbi.nlm.nih.gov/2305711/) with activity multipliers (sedentary 1.2, light 1.375, moderate 1.55, active 1.725); optional goal adjustments are ±250 kcal/day. Range uses the midpoint when applied. BMI alone does not determine calorie needs. Targets remain editable; estimates are not for pregnancy, breastfeeding or medical nutrition needs. The app prevents applying a loss estimate for BMI below 18.5 and estimates below 1200 kcal/day; this is not a personalized minimum-intake assessment.
+
+**Profile → Appearance → System / Light / Dark** changes appearance immediately and remembers your choice.
+
+## Health Connect
+
+Open **Health → Connect fitness & reproductive data**, then choose the read permissions on your phone. This includes all 41 fitness/reproductive record types exposed by the integrated SDK, with newer types checked for device support. **Connect medical records** offers all 12 medical categories only when the phone supports Health Connect Personal Health Records. A phone can support fitness access without supporting medical records. Nouri cannot access records that another app has not written to Health Connect. See [Android's Health Connect setup documentation](https://developer.android.com/health-and-fitness/health-connect/get-started).
+
+- Choose a category and date range, then **Read records**. Tap each result for full record details, including source metadata and measurements. **Load next 50 records** continues through every page; results are never silently presented as a complete dataset while another page exists.
+- Medical records show all available dates and their full FHIR payloads; they do not use the fitness date filter.
+- **Allow older history** requests the optional history permission when supported; otherwise Android normally limits access to 30 days before the initial grant. With permission, **Use all available history** starts the fitness query in 1970. Without it, the default view reads the last 30 days.
+- Today reads Health Connect nutrition, steps and total calories burned for the selected date using aggregate APIs. The latest accessible height/weight are dated separately. **Use Health Connect weight & height** in the profile fills the editable fields for review before saving.
+- Access is read-only, happens while the app is in use and refreshes on return. No background permission, Health Connect writes, server upload or AI sharing is performed. Browse records remain in memory; the existing Room journal is separate.
+- **Manage access in Health Connect** lets you review/revoke grants. The permission rationale screen explains health-data use. Deleting the Nouri journal does not delete Health Connect data.
+- Exercise session details are readable, but exercise route coordinates require a separate route-consent flow and are not imported in this release. Future SDK/platform-only record types are not claimed as supported.
+
 ## Install or update your personal copy
 
-Requires JDK 17+, Android SDK 35 and a phone running Android 8.0+ (API 26+). Enable USB debugging and authorize the computer. From the project folder:
+Requires JDK 17+, Android SDK 36 and a phone running Android 8.0+ (API 26+). Enable USB debugging and authorize the computer. From the project folder:
 
 ```powershell
 .\gradlew.bat assembleDebug
@@ -59,7 +79,7 @@ Profile, custom foods and confirmed meal nutrition are stored locally with Room.
 
 External chat services receive anything you choose to send to them under their own privacy settings. Deleting local Nouri data does not delete those chats, photos or their clipboard copies. Nouri only reads the clipboard when you tap Paste. It writes the prompt when you tap Copy or Share. Android manages clipboard retention.
 
-Barcode lookup sends only the product code to Open Food Facts. The app requests internet for lookup and uses Google Play services for the scanner. It has no ads, analytics or crash-reporting SDK. Cleartext HTTP is disabled. Android backup/transfer exclusions are configured. Existing Room schema 1 → 2 migration preserves earlier meals and their source attribution.
+Barcode lookup sends only the product code to Open Food Facts. The app requests internet for lookup and camera access for its bundled ML Kit scanner. It has no ads, analytics or crash-reporting SDK. Cleartext HTTP is disabled. Android backup/transfer exclusions are configured. Existing Room schema 1 → 2 migration preserves earlier meals and their source attribution.
 
 The previous API backend and its connection UI have been removed. Existing meal data, including earlier AI source labels, remains compatible. No local AI software has been installed.
 
@@ -78,6 +98,3 @@ adb shell am instrument -w com.nouri.app.test/androidx.test.runner.AndroidJUnitR
 ```
 
 Tests cover numeric validation, portions, barcode values, reply parsing, invalid replies, saved-state restoration, photo metadata removal, sharing permissions, onboarding, Room persistence and migration. Real third-party chat sending/response quality is a manual check: tests never send your photos or messages to a chat service. See ROADMAP.md for device validation status.
-
-
-

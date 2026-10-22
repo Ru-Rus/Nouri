@@ -4,7 +4,7 @@ import android.os.Bundle
 import android.app.DatePickerDialog
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +32,6 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private val Teal = Color(0xFF297D6B)
-private val Sage = Color(0xFFDDECE5)
 private val Canvas = Color(0xFFF7F8F5)
 
 class MainActivity : ComponentActivity() {
@@ -45,6 +44,22 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NouriApp(vm: NouriViewModel = viewModel()) {
+    val context = LocalContext.current
+    val settings = remember { context.getSharedPreferences("appearance", 0) }
+    var appearance by remember { mutableStateOf(settings.getString("theme", "System") ?: "System") }
+    val dark = appearance == "Dark" || (appearance == "System" && isSystemInDarkTheme())
+    SideEffect {
+        (context as? android.app.Activity)?.window?.let { window ->
+            @Suppress("DEPRECATION")
+            window.statusBarColor = if (dark) android.graphics.Color.rgb(18, 20, 19) else android.graphics.Color.rgb(247, 248, 245)
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = if (dark) android.graphics.Color.rgb(18, 20, 19) else android.graphics.Color.rgb(247, 248, 245)
+            androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -56,8 +71,8 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
     val snackbars = remember { SnackbarHostState() }
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) { notice?.let { snackbars.showSnackbar(it); notice = null } }
-    MaterialTheme(colorScheme = lightColorScheme(primary = Teal, background = Canvas, surface = Color.White)) {
-        Surface(Modifier.fillMaxSize(), color = Canvas) {
+    MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF8DD5BE)) else lightColorScheme(primary = Teal, background = Canvas, surface = Color.White)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 state.failure != null -> Page {
@@ -68,13 +83,13 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
                 state.profile == null -> ProfileForm(null, vm::saveProfile)
                 else -> Scaffold(
                     snackbarHost = { SnackbarHost(snackbars) },
-                    containerColor = Canvas,
+                    containerColor = MaterialTheme.colorScheme.background,
                     topBar = { TopAppBar(title = { Text("Nouri", fontWeight = FontWeight.Bold) }) },
                     bottomBar = {
                         NavigationBar {
-                            listOf("Today", "Trends", "Profile").forEachIndexed { i, label ->
+                            listOf("Today", "Trends", "Health", "Profile").forEachIndexed { i, label ->
                                 NavigationBarItem(selected = tab == i, onClick = { tab = i },
-                                    icon = { Icon(listOf(Icons.Default.Home, Icons.Default.BarChart, Icons.Default.Person)[i], label) },
+                                    icon = { Icon(listOf(Icons.Default.Home, Icons.Default.BarChart, Icons.Default.Favorite, Icons.Default.Person)[i], label) },
                                     label = { Text(label) })
                             }
                         }
@@ -85,7 +100,11 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
                         when (tab) {
                             0 -> Today(state, date, { dateText = it.toString() }, { editing = it })
                             1 -> Trends(state)
-                            else -> ProfileScreen(state.profile!!, vm)
+                            2 -> HealthScreen()
+                            else -> ProfileScreen(state.profile!!, vm, appearance) {
+                                appearance = it
+                                settings.edit().putString("theme", it).apply()
+                            }
                         }
                     }
                 }
@@ -101,7 +120,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
             }
             captureMode?.let { mode ->
                 Dialog(onDismissRequest = { captureMode = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-                    Surface(Modifier.fillMaxSize(), color = Canvas) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         CaptureScreen(date, mode, vm) { captureMode = null }
                     }
                 }
@@ -132,7 +151,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
 }
 @Composable private fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Sage)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
@@ -168,8 +187,11 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
                 Title("${entries.calories()} / ${p.calories} kcal")
                 LinearProgressIndicator(progress = { (entries.calories().toFloat() / p.calories).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 Text("Your target is a guide. Every day can look different.")
-            } else { Title("${entries.size} foods logged"); Text("Make space to notice what nourishes you.") }
+            } else { Title("${entries.calories()} kcal eaten"); Text("${entries.size} foods logged in Nouri. Enable targets in Profile to compare with a goal.") }
+            if (p.trackCalories) Text(if (entries.calories() <= p.calories) "${p.calories - entries.calories()} kcal remaining against your chosen target" else "${entries.calories() - p.calories} kcal above your chosen target")
+            Text("Recorded foods only; missing meals are not counted.")
         }
+        DailyHealthPanel(date)
         if (p.trackCalories) {
             Title("Daily balance")
             Text("Protein  ${entries.sumOf { it.protein * it.servings }.roundToInt()} / ${p.protein} g")
@@ -188,7 +210,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
                             Text(entry.name, fontWeight = FontWeight.SemiBold)
                             if (entry.source != "User supplied") Text(entry.source, style = MaterialTheme.typography.labelSmall)
                             Text("${entry.servings} × ${entry.serving}")
-                            if (p.trackCalories) Text("${(entry.calories * entry.servings).roundToInt()} kcal")
+                            Text("${(entry.calories * entry.servings).roundToInt()} kcal")
                             Text("Tap to edit", style = MaterialTheme.typography.labelSmall)
                         }
                     }
@@ -222,7 +244,14 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
         Field("Age (18–120)", age, true) { age = it }
         Field("Height (cm, 50–260)", height, true) { height = it }
         Field("Weight (kg, 20–500)", weight, true) { weight = it }
-        Choices("Activity", activity, listOf("Light", "Moderate", "Active")) { activity = it }
+        HealthMeasurementImport { kg, cm ->
+            if (kg != null) weight = kg.toString()
+            if (cm != null) height = cm.toString()
+        }
+        Choices("Activity", activity, listOf("Sedentary", "Light", "Moderate", "Active")) { activity = it }
+        CalorieCalculator(age.toIntOrNull(), height.toDoubleOrNull(), weight.toDoubleOrNull(), activity) {
+            calories = it.toString(); track = true
+        }
         Choices("Goal", goal, listOf("Build awareness", "Maintain routine", "Support wellbeing")) { goal = it }
         Field("Dietary preferences (optional)", preferences) { preferences = it }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -248,7 +277,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
     }
 }
 
-@Composable private fun ProfileScreen(profile: Profile, vm: NouriViewModel) {
+@Composable private fun ProfileScreen(profile: Profile, vm: NouriViewModel, appearance: String, changeAppearance: (String) -> Unit) {
     var edit by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     if (edit) Column {
@@ -257,6 +286,8 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
     } else Page {
         Title(profile.name)
         Text(profile.goal)
+        Choices("Appearance", appearance, listOf("System", "Light", "Dark"), changeAppearance)
+        Text("BMI: ${"%.1f".format(profile.weightKg / ((profile.heightCm / 100) * (profile.heightCm / 100)))} · using saved profile measurements")
         Panel { Text("Your personal journal"); Text("Meals and profile are stored locally. Photo sharing opens Android's chooser so you can send it to your chosen AI chat, then paste the reply here. No AI API key, backend or local AI model is needed. Barcode lookup sends the code to Open Food Facts. No ads or analytics. Deleting local data does not delete photos or conversations you sent to another app.") }
         Button(onClick = { edit = true }) { Text("Edit profile, preferences & targets") }
         Text("Manual foods use values you provide. AI photo estimates and Open Food Facts barcode results need your review; source labels are saved with each entry.")

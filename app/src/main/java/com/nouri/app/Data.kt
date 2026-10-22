@@ -112,6 +112,7 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     fun erase() = write {
         dao.erase()
         getApplication<Application>().getSharedPreferences("capture_settings", 0).edit().clear().apply()
+        getApplication<Application>().getSharedPreferences("energy_settings", 0).edit().clear().apply()
         getApplication<Application>().cacheDir.resolve("meal_photos").listFiles()?.forEach { it.delete() }
     }
     override fun onCleared() { database.close() }

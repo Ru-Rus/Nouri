@@ -1,4 +1,4 @@
-﻿package com.nouri.app
+package com.nouri.app
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,11 +14,6 @@ import androidx.compose.ui.platform.LocalContext
 
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.google.android.gms.common.GoogleApiAvailability
-import com.google.android.gms.common.ConnectionResult
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
@@ -32,6 +27,7 @@ fun CaptureScreen(date: LocalDate, initialMode: String, vm: NouriViewModel, clos
     var mode by rememberSaveable { mutableStateOf(initialMode) }
     var photoUri by rememberSaveable { mutableStateOf<String?>(null) }
     var capturePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var scanning by rememberSaveable { mutableStateOf(false) }
     var code by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -89,20 +85,9 @@ fun CaptureScreen(date: LocalDate, initialMode: String, vm: NouriViewModel, clos
                 OutlinedButton(onClick = { choosePhoto.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text("Choose a photo") }
                 ChatHandoff(photoUri, onResult = ::receive)
             } else {
-                Text("The scanner reads the barcode on your device using Google Play services. Lookup sends the product code to Open Food Facts. Their community data can be incomplete; check the package label.")
-                Button(onClick = {
-                    message = null
-                    if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) {
-                        message = "Google Play services is required for camera scanning. Enter the barcode below instead."
-                    } else {
-                        busy = true
-                        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E, Barcode.FORMAT_ITF).enableAutoZoom().build()
-                        GmsBarcodeScanning.getClient(context, options).startScan()
-                            .addOnSuccessListener { barcode -> busy = false; barcode.rawValue?.let { lookup(it) } ?: run { message = "No readable product code. Please try again." } }
-                            .addOnCanceledListener { busy = false; message = "Scan canceled." }
-                            .addOnFailureListener { busy = false; message = "Scanner unavailable. Connect to the internet to download its module, retry, or enter the code below." }
-                    }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Open barcode scanner") }
+                Text("Scan a package barcode, then review Open Food Facts nutrition against its label.")
+                if (scanning) BarcodeCamera(onCode = { scanning = false; lookup(it) }, close = { scanning = false })
+                else Button(onClick = { scanning = true }, modifier = Modifier.fillMaxWidth()) { Text("Open barcode scanner") }
                 OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Or enter barcode digits") }, singleLine = true)
                 Button(enabled = code.matches(Regex("[0-9]{8}|[0-9]{12,14}")), onClick = { lookup(code) }) { Text("Look up product") }
             }
@@ -180,4 +165,3 @@ fun CaptureScreen(date: LocalDate, initialMode: String, vm: NouriViewModel, clos
         }
     }
 }
-
