@@ -30,7 +30,11 @@ signing.properties
 *.log
 /.personal/
 /.verification/
+/.work-health/
 /backups/
+
+# Local planning notes
+/ROADMAP.md
 
 # Operating system metadata
 .DS_Store
