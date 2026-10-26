@@ -20,16 +20,16 @@ data class Suggestions(val items: List<NutritionSuggestion>, val notes: String)
 internal fun Food.portion(amount: Double): Food = copy(
     serving = if (amount == 1.0) serving else "$amount × $serving",
     calories = (calories * amount).roundToInt(), protein = protein * amount,
-    carbs = carbs * amount, fat = fat * amount
+    carbs = carbs * amount, fat = fat * amount, basisQuantity = basisQuantity?.times(amount)
 )
 
 private fun request(url: String): JSONObject {
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
         connection.connectTimeout = 15000
-        connection.readTimeout = 75000
+        connection.readTimeout = 20000
         connection.instanceFollowRedirects = false
-        connection.setRequestProperty("User-Agent", "NouriPersonal/0.4 (Android personal nutrition journal)")
+        connection.setRequestProperty("User-Agent", "NouriPersonal/${BuildConfig.VERSION_NAME} (Android personal nutrition journal)")
         connection.setRequestProperty("Accept", "application/json")
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -48,6 +48,8 @@ private fun request(url: String): JSONObject {
         }.orEmpty()
         val json = runCatching { JSONObject(text) }.getOrNull()
         if (status !in 200..299) {
+            if (status == 429) error("Product lookup is temporarily rate-limited. Wait a little before retrying, or create a custom food from the label.")
+            if (status == 404) error("Product not found. Create a custom food from its label instead.")
             throw IllegalStateException(json?.optString("error")?.takeIf { it.isNotBlank() } ?: "Service returned HTTP $status. Please retry.")
         }
         return json ?: error("The service returned unreadable data.")
@@ -80,7 +82,11 @@ suspend fun prepareSharedPhoto(context: Context, uri: Uri): Uri = withContext(Di
 }
 suspend fun lookupBarcode(code: String): Suggestions = withContext(Dispatchers.IO) {
     require(code.matches(Regex("[0-9]{8}|[0-9]{12,14}"))) { "Enter an 8, 12, 13 or 14 digit product barcode." }
-    val result = request("https://world.openfoodfacts.org/api/v2/product/$code.json?fields=product_name,brands,nutriments,quantity,nutrition_data_per")
+    val result = try {
+        request("https://world.openfoodfacts.org/api/v2/product/$code.json?fields=product_name,brands,nutriments,quantity,nutrition_data_per")
+    } catch (e: java.net.SocketTimeoutException) { throw IllegalStateException("Product lookup timed out. Retry when your connection improves, or log a custom food.", e) }
+    catch (e: java.net.UnknownHostException) { throw IllegalStateException("Cannot reach the food database. Check your internet connection; local library and manual logging still work offline.", e) }
+    catch (e: java.io.IOException) { throw IllegalStateException("Connection interrupted. Retry the lookup; nothing has been logged.", e) }
     parseBarcodeProduct(code, result)
 }
 

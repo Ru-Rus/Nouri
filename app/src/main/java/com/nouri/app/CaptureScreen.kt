@@ -1,126 +1,154 @@
 package com.nouri.app
 
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.time.LocalDate
 
 @Composable
-fun CaptureScreen(date: LocalDate, initialMode: String, vm: NouriViewModel, close: () -> Unit) {
+fun CaptureScreen(vm: NouriViewModel, close: () -> Unit) {
     val context = LocalContext.current
-
     val scope = rememberCoroutineScope()
-    var mode by rememberSaveable { mutableStateOf(initialMode) }
-    var photoUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var capturePath by rememberSaveable { mutableStateOf<String?>(null) }
-    var scanning by rememberSaveable { mutableStateOf(false) }
-    var code by rememberSaveable { mutableStateOf("") }
+    val draft by vm.captureDraft.collectAsState()
+    val draftError by vm.draftError.collectAsState()
+    val d = draft ?: return
+    var scanning by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var suggestions by remember { mutableStateOf<Suggestions?>(null) }
-    var reviewed by remember { mutableStateOf<List<Food?>>(emptyList()) }
-    var excluded by remember { mutableStateOf(setOf<Int>()) }
-    var meal by rememberSaveable { mutableStateOf("Snack") }
-    var servings by rememberSaveable { mutableStateOf("1") }
-    fun receive(result: Suggestions) {
-        suggestions = result
-        reviewed = result.items.map { it.food }
-        excluded = emptySet()
-        servings = "1"
-    }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var generation by remember { mutableIntStateOf(0) }
+    var lookupJob by remember { mutableStateOf<Job?>(null) }
+    fun update(change: (CaptureDraft) -> CaptureDraft) { vm.captureDraft.value?.let { vm.updateDraft(change(it)) } }
+    fun cancelLookup() { generation++; lookupJob?.cancel(); busy = false }
+    fun receive(result: Suggestions) { update { it.reviewed(result) } }
     fun lookup(value: String) {
-        code = value
-        scope.launch {
-            busy = true; message = null
-            try { receive(lookupBarcode(value)) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (e: Exception) { message = e.message ?: "Lookup failed. Check your connection and retry." }
-            finally { busy = false }
+        cancelLookup()
+        update { it.copy(barcode = value) }
+        val token = generation
+        val id = d.id
+        busy = true
+        message = null
+        lookupJob = scope.launch {
+            try {
+                val result = lookupBarcode(value)
+                if (generation == token && vm.captureDraft.value?.id == id && vm.captureDraft.value?.barcode == value) receive(result)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if (generation == token) message = e.message ?: "Lookup failed. Check your connection and retry." }
+            finally { if (generation == token) busy = false }
         }
     }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        if (success) capturePath?.let { photoUri = FileProvider.getUriForFile(context, "${context.packageName}.photos", File(it)).toString() }
-        else { capturePath?.let { File(it).delete() }; capturePath = null; message = "Photo capture canceled." }
+        val current = vm.captureDraft.value
+        current?.capturePath?.let { path ->
+            if (success && File(path).isFile) vm.updateDraft(current.copy(photoUri = FileProvider.getUriForFile(context, "${context.packageName}.photos", File(path)).toString()))
+            else { File(path).delete(); vm.updateDraft(current.copy(capturePath = null)); message = "Photo capture canceled. Your previous draft remains." }
+        }
     }
     val choosePhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) { capturePath?.let { File(it).delete() }; capturePath = null; photoUri = uri.toString() }
-    }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TextButton(enabled = !saving, onClick = close) { Text("Back to journal") }
-        Text("${if (mode == "photo") "Photo meal estimate" else "Scan a food barcode"}", style = MaterialTheme.typography.headlineSmall)
-        Text("Logging for $date · Review everything before saving.")
-        if (!busy && suggestions == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(mode == "photo", { mode = "photo"; message = null }, label = { Text("Meal photo") })
-            FilterChip(mode == "barcode", { mode = "barcode"; message = null }, label = { Text("Barcode") })
+        if (uri != null) scope.launch {
+            busy = true
+            val id = vm.captureDraft.value?.id
+            try {
+                val retained = withContext(Dispatchers.IO) {
+                    val clean = prepareSharedPhoto(context, uri)
+                    val dir = File(context.filesDir, "draft_photos").apply { mkdirs() }
+                    val file = File.createTempFile("selected_", ".jpg", dir)
+                    try {
+                        requireNotNull(context.contentResolver.openInputStream(clean)).use { input -> file.outputStream().use { input.copyTo(it) } }
+                    } catch (e: Exception) { file.delete(); throw e }
+                    FileProvider.getUriForFile(context, "${context.packageName}.photos", file).toString()
+                }
+                if (vm.captureDraft.value?.id == id) update { it.copy(photoUri = retained, capturePath = null) }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message = "Could not retain this photo. Select it again; your existing draft is unchanged." }
+            finally { busy = false }
         }
-        if (message != null) Text(message!!, color = MaterialTheme.colorScheme.error)
-        if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Looking up the product… Going back leaves your journal unchanged.") }
-        if (suggestions == null && !busy) {
-            if (mode == "photo") {
-                Text("Use your AI chat without an API key. Take or choose a photo, share it with the copied prompt, then paste the AI reply below. You choose what to send and confirm every estimate. Your chat provider may require sign-in and apply usage limits.")
+    }
+    val saveError by vm.error.collectAsState()
+    LaunchedEffect(saveError) { if (saveError != null) { saving = false; message = saveError } }
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        TextButton(enabled = !saving, onClick = close) { Text("Save draft & back to journal") }
+        Text(if (d.mode == "photo") "Photo meal estimate" else "Scan a food barcode", style = MaterialTheme.typography.headlineSmall)
+        Text("Logging for ${d.date} · ${d.meal}. Drafts stay on this phone; confirm to log.")
+        draftError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Preparing your result… Your journal is unchanged.")
+            if (lookupJob?.isActive == true) TextButton(onClick = { cancelLookup() }) { Text("Cancel lookup") }
+        }
+        if (d.review == null && !busy) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("photo" to "Meal photo", "barcode" to "Barcode").forEach { (mode, label) ->
+                    FilterChip(d.mode == mode, { cancelLookup(); scanning = false; update { it.copy(mode = mode) }; message = null }, label = { Text(label) })
+                }
+            }
+            if (d.mode == "photo") {
+                Text("Take or choose a photo, share it in your AI chat, then bring its reply here for review.")
                 OutlinedButton(onClick = {
                     try {
-                        val dir = File(context.cacheDir, "meal_photos").apply { mkdirs() }
-                        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86400000 }?.forEach { it.delete() }
-                        val file = File.createTempFile("meal_", ".jpg", dir)
-                        capturePath = file.absolutePath
+                        val dir = File(context.filesDir, "draft_photos").apply { mkdirs() }
+                        val file = File.createTempFile("camera_", ".jpg", dir)
+                        update { it.copy(capturePath = file.absolutePath) }
                         takePhoto.launch(FileProvider.getUriForFile(context, "${context.packageName}.photos", file))
                     } catch (_: Exception) { message = "No camera app could be opened. Try choosing a photo." }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Take a meal photo") }
                 OutlinedButton(onClick = { choosePhoto.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text("Choose a photo") }
-                ChatHandoff(photoUri, onResult = ::receive)
+                ChatHandoff(d.photoUri, onResult = ::receive)
             } else {
-                Text("Scan a package barcode, then review Open Food Facts nutrition against its label.")
+                Text("Check community-supplied nutrition against the package label.")
                 if (scanning) BarcodeCamera(onCode = { scanning = false; lookup(it) }, close = { scanning = false })
-                else Button(onClick = { scanning = true }, modifier = Modifier.fillMaxWidth()) { Text("Open barcode scanner") }
-                OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Or enter barcode digits") }, singleLine = true)
-                Button(enabled = code.matches(Regex("[0-9]{8}|[0-9]{12,14}")), onClick = { lookup(code) }) { Text("Look up product") }
+                else Button(onClick = { scanning = true }) { Text("Open barcode scanner") }
+                OutlinedTextField(d.barcode, { value -> update { it.copy(barcode = value.take(32)) } }, Modifier.fillMaxWidth(), label = { Text("Or enter barcode digits") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Button(enabled = d.barcode.matches(Regex("[0-9]{8}|[0-9]{12,14}")), onClick = { lookup(d.barcode) }) { Text("Look up product") }
             }
         }
-        suggestions?.let { result ->
+        d.review?.let { rows ->
             Text("Review suggestions", style = MaterialTheme.typography.titleLarge)
-            Text(result.notes)
-            if (result.items.isEmpty()) Text("No foods identified. Try a clearer photo or use manual logging.")
-            result.items.forEachIndexed { index, suggestion ->
-                if (index !in excluded) key(index) {
-                    SuggestionEditor(suggestion, saving) { updated -> reviewed = reviewed.toMutableList().also { it[index] = updated } }
-                    TextButton(enabled = !saving, onClick = { excluded = excluded + index }) { Text("Remove ${suggestion.food.name}") }
-                }
-            }
-            if (result.items.isNotEmpty()) {
-                CaptureMealChoice(meal) { meal = it }
-                OutlinedTextField(servings, { servings = it }, Modifier.fillMaxWidth(), label = { Text("Portion multiplier (0.01–100)") }, singleLine = true)
-                Text("1 means the full described portion of each included item. For barcode values per 100 g, use 0.3 for 30 g.")
-                val included = reviewed.filterIndexed { index, _ -> index !in excluded }
-                Button(enabled = !saving && included.isNotEmpty() && included.all { it != null } && validNumber(servings, .01, 100.0), onClick = {
-                    vm.error.value = null
-                    message = null
-                    saving = true
-                    vm.saveReviewedEntries(included.filterNotNull().map { it.entry(date, servings.toDouble(), meal) }) { saving = false; close() }
-                }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Saving…" else "Confirm & log ${included.size} food(s)") }
-                // A failed Room write keeps this review open so the user can retry.
-                val saveError by vm.error.collectAsState()
-                LaunchedEffect(saveError) { if (saveError != null) { saving = false; message = saveError } }
-            }
-            TextButton(enabled = !saving, onClick = { suggestions = null; reviewed = emptyList(); message = null }) { Text("Discard & start again") }
+            Text(d.notes)
+            rows.forEachIndexed { index, row -> if (index !in d.excluded) key(d.id, index) {
+                DraftReviewEditor(row, saving) { changed -> update { current ->
+                    current.copy(review = current.review?.toMutableList()?.also { it[index] = changed })
+                } }
+                TextButton(enabled = !saving, onClick = { update { it.copy(excluded = it.excluded + index) } }) { Text("Remove ${row.name}") }
+            } }
+            if (d.excluded.isNotEmpty()) TextButton(enabled = !saving, onClick = { update { it.copy(excluded = emptySet()) } }) { Text("Restore removed foods") }
+            CaptureMealChoice(d.meal) { value -> update { it.copy(meal = value) } }
+            OutlinedTextField(d.portions, { value -> update { it.copy(portions = value) } }, Modifier.fillMaxWidth(), enabled = !saving,
+                label = { Text("Overall portion multiplier (0.01–100)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            Text("1 uses each included food's described portion. No weight/volume conversion is assumed.")
+            val entries = d.entries()
+            entries?.let { Text("${it.size} foods · ${it.calories()} kcal total", style = MaterialTheme.typography.titleMedium) }
+            Button(enabled = !saving && entries != null, onClick = {
+                vm.error.value = null; saving = true
+                vm.saveCapture(d) { saving = false; close() }
+            }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Saving…" else "Confirm & log ${entries?.size ?: 0} food(s)") }
+            if (entries == null) Text("Include at least one food and correct invalid values before logging.")
         }
-        Spacer(Modifier.height(32.dp))
+        TextButton(enabled = !busy && !saving, onClick = { confirmDiscard = true }) { Text("Discard draft") }
+        Spacer(Modifier.height(24.dp))
     }
+    if (confirmDiscard) AlertDialog(onDismissRequest = { confirmDiscard = false }, title = { Text("Discard this draft?") },
+        text = { Text("This removes the unsaved review, reply and private draft photos. Logged meals and original gallery photos stay unchanged.") },
+        confirmButton = { TextButton(onClick = { confirmDiscard = false; vm.discardDraft(onDone = close) }) { Text("Discard draft") } },
+        dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } })
 }
 
 @Composable private fun CaptureMealChoice(value: String, change: (String) -> Unit) {
@@ -128,40 +156,56 @@ fun CaptureScreen(date: LocalDate, initialMode: String, vm: NouriViewModel, clos
     Box {
         OutlinedButton(onClick = { open = true }) { Text("Meal: $value") }
         DropdownMenu(open, { open = false }) {
-            listOf("Breakfast", "Lunch", "Dinner", "Snack").forEach { meal ->
-                DropdownMenuItem(text = { Text(meal) }, onClick = { change(meal); open = false })
-            }
+            listOf("Breakfast", "Lunch", "Dinner", "Snack").forEach { meal -> DropdownMenuItem(text = { Text(meal) }, onClick = { change(meal); open = false }) }
         }
     }
 }
 
-@Composable internal fun SuggestionEditor(suggestion: NutritionSuggestion, saving: Boolean, update: (Food?) -> Unit) {
-    val food = suggestion.food
-    var name by rememberSaveable { mutableStateOf(food.name) }
-    var serving by rememberSaveable { mutableStateOf(food.serving) }
-    var calories by rememberSaveable { mutableStateOf(food.calories.toString()) }
-    var protein by rememberSaveable { mutableStateOf(food.protein.toString()) }
-    var carbs by rememberSaveable { mutableStateOf(food.carbs.toString()) }
-    var fat by rememberSaveable { mutableStateOf(food.fat.toString()) }
-    var amount by rememberSaveable { mutableStateOf("1") }
-    val valid = name.isNotBlank() && serving.isNotBlank() && calories.toIntOrNull() in 0..10000 &&
-        validNumber(protein, 0.0, 1000.0) && validNumber(carbs, 0.0, 2000.0) && validNumber(fat, 0.0, 1000.0) && validNumber(amount, .01, 100.0)
-    LaunchedEffect(name, serving, calories, protein, carbs, fat, amount) {
-        update(if (valid) food.copy(name = name.trim(), serving = serving.trim(), calories = calories.toInt(), protein = protein.toDouble(), carbs = carbs.toDouble(), fat = fat.toDouble()).portion(amount.toDouble()) else null)
-    }
+@Composable internal fun DraftReviewEditor(r: ReviewDraft, saving: Boolean, update: (ReviewDraft) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (suggestion.notes.isNotBlank()) Text(suggestion.notes)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), enabled = !saving, label = { Text("Food name") })
-            OutlinedTextField(serving, { serving = it }, Modifier.fillMaxWidth(), enabled = !saving, label = { Text("Described portion") })
-            OutlinedTextField(calories, { calories = it }, Modifier.fillMaxWidth(), enabled = !saving, label = { Text("Calories for that portion") })
-            OutlinedTextField(protein, { protein = it }, Modifier.fillMaxWidth(), enabled = !saving, label = { Text("Protein (g)") })
-            OutlinedTextField(carbs, { carbs = it }, Modifier.fillMaxWidth(), enabled = !saving, label = { Text("Carbs (g)") })
-            OutlinedTextField(fat, { fat = it }, Modifier.fillMaxWidth(), enabled = !saving, label = { Text("Fat (g)") })
-            OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), enabled = !saving, label = { Text("Amount of this portion (0.01–100)") })
-            Text("1 means the described portion; 0.5 means half. This amount scales this food's nutrition. Changing only its description does not recalculate the values above.")
-            Text("Source: ${food.source}", style = MaterialTheme.typography.bodySmall)
-            if (!valid) Text("Correct blank or invalid values before confirming.", color = MaterialTheme.colorScheme.error)
+            if (r.notes.isNotBlank()) Text(r.notes)
+            @Composable fun field(label: String, value: String, numeric: Boolean = false, change: (String) -> Unit) {
+                OutlinedTextField(value, change, Modifier.fillMaxWidth(), enabled = !saving, label = { Text(label) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text))
+            }
+            field("Food name", r.name) { update(r.copy(name = it)) }
+            field("Described portion", r.serving) { update(r.copy(serving = it)) }
+            field("Calories for that portion", r.calories, true) { update(r.copy(calories = it)) }
+            field("Protein (g)", r.protein, true) { update(r.copy(protein = it)) }
+            field("Carbs (g)", r.carbs, true) { update(r.copy(carbs = it)) }
+            field("Fat (g)", r.fat, true) { update(r.copy(fat = it)) }
+            var basisMenu by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(enabled = !saving, onClick = { basisMenu = true }) { Text("Known reference: ${r.basisUnit ?: "Described serving only"}") }
+                DropdownMenu(basisMenu, { basisMenu = false }) {
+                    listOf("Described serving only", "g", "ml").forEach { unit -> DropdownMenuItem(text = { Text(unit) }, onClick = {
+                        update(r.copy(basisUnit = unit.takeIf { it != "Described serving only" },
+                            basisQuantity = if (unit == "Described serving only") null else r.basisQuantity ?: if (r.source.startsWith("Open Food Facts")) "100" else "",
+                            serving = if (r.source.startsWith("Open Food Facts") && r.serving == "100 g / 100 ml (check label)" && unit != "Described serving only") "100 $unit" else r.serving,
+                            quantityUnit = "servings", amount = r.factor()?.toString() ?: r.amount)); basisMenu = false
+                    }) }
+                }
+            }
+            if (r.basisUnit != null) {
+                field("${r.basisUnit} in the described serving (check label)", r.basisQuantity ?: "", true) { update(r.copy(basisQuantity = it)) }
+                Text("Enter a known measured/label amount. Weight and volume are never treated as interchangeable.")
+            }
+            var unitMenu by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(enabled = !saving, onClick = { unitMenu = true }) { Text("Enter amount as: ${r.quantityUnit}") }
+                DropdownMenu(unitMenu, { unitMenu = false }) {
+                    (listOf("servings") + listOfNotNull(r.basisUnit)).forEach { unit -> DropdownMenuItem(text = { Text(unit) }, onClick = {
+                        val factor = r.factor()
+                        update(r.copy(quantityUnit = unit, amount = if (unit == "servings") factor?.toString() ?: r.amount
+                            else factor?.let { f -> r.basisQuantity?.toDoubleOrNull()?.times(f)?.toString() } ?: r.amount)); unitMenu = false
+                    }) }
+                }
+            }
+            field("Amount (${r.quantityUnit})", r.amount, true) { update(r.copy(amount = it)) }
+            Text("In servings, 0.5 means half the described portion. Editing its description does not recalculate nutrition.")
+            Text("Source: ${r.source}", style = MaterialTheme.typography.bodySmall)
+            if (r.food() == null) Text("Correct blank or invalid values before confirming.", color = MaterialTheme.colorScheme.error)
         }
     }
 }

@@ -12,6 +12,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import java.time.LocalDate
 import kotlin.math.roundToInt
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+
+@Entity(tableName = "capture_submissions")
+data class CaptureSubmission(@PrimaryKey val id: String)
 
 @Entity(tableName = "profile")
 data class Profile(
@@ -28,7 +40,10 @@ data class Food(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String, val serving: String, val calories: Int,
     val protein: Double, val carbs: Double, val fat: Double,
-    val source: String = "User supplied"
+    val source: String = "User supplied",
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
+    @ColumnInfo(defaultValue = "NULL") val basisQuantity: Double? = null,
+    @ColumnInfo(defaultValue = "NULL") val basisUnit: String? = null
 )
 
 @Entity(tableName = "entries", indices = [Index("date")])
@@ -37,19 +52,38 @@ data class Entry(
     val date: String, val name: String, val serving: String,
     val calories: Int, val protein: Double, val carbs: Double, val fat: Double,
     val servings: Double = 1.0, val meal: String = "Snack",
-    @ColumnInfo(defaultValue = "'User supplied'") val source: String = "User supplied"
+    @ColumnInfo(defaultValue = "'User supplied'") val source: String = "User supplied",
+    @ColumnInfo(defaultValue = "NULL") val basisQuantity: Double? = null,
+    @ColumnInfo(defaultValue = "NULL") val basisUnit: String? = null
 )
 
 @Dao
 interface NouriDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun claimSubmission(submission: CaptureSubmission): Long
+    @Transaction suspend fun saveCapture(id: String, entries: List<Entry>): Boolean {
+        if (claimSubmission(CaptureSubmission(id)) == -1L) return false
+        saveEntries(entries)
+        return true
+    }
     @Query("SELECT * FROM profile WHERE id = 1") fun profile(): Flow<Profile?>
     @Query("SELECT * FROM foods ORDER BY name COLLATE NOCASE") fun foods(): Flow<List<Food>>
     @Query("SELECT * FROM foods") suspend fun libraryFoods(): List<Food>
+    @Query("SELECT * FROM profile WHERE id = 1") suspend fun backupProfile(): Profile?
+    @Query("SELECT * FROM entries ORDER BY id") suspend fun backupEntries(): List<Entry>
+    @Transaction suspend fun snapshot(): JournalBackup = JournalBackup(requireNotNull(backupProfile()), libraryFoods(), backupEntries())
+    @Transaction suspend fun restore(backup: JournalBackup) {
+        erase()
+        saveProfile(backup.profile)
+        backup.foods.forEach { addFood(it.copy(id = 0)) }
+        saveEntries(backup.entries.map { it.copy(id = 0) })
+    }
     @Query("SELECT * FROM entries ORDER BY date DESC, id DESC") fun entries(): Flow<List<Entry>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveProfile(profile: Profile)
     @Insert suspend fun addFood(food: Food): Long
+    @Update suspend fun updateFood(food: Food)
+    @Delete suspend fun deleteFood(food: Food)
     @Transaction suspend fun saveLibraryFood(food: Food): Boolean {
-        if (libraryFoods().any { it.copy(id = 0) == food.copy(id = 0) }) return false
+        if (libraryFoods().any { it.copy(id = 0, favorite = false) == food.copy(id = 0, favorite = false) }) return false
         addFood(food.copy(id = 0))
         return true
     }
@@ -59,7 +93,8 @@ interface NouriDao {
     @Query("DELETE FROM entries") suspend fun clearEntries()
     @Query("DELETE FROM foods") suspend fun clearFoods()
     @Query("DELETE FROM profile") suspend fun clearProfile()
-    @Transaction suspend fun erase() { clearEntries(); clearFoods(); clearProfile() }
+    @Query("DELETE FROM capture_submissions") suspend fun clearSubmissions()
+    @Transaction suspend fun erase() { clearEntries(); clearFoods(); clearProfile(); clearSubmissions() }
 }
 
 val migration1To2 = object : Migration(1, 2) {
@@ -67,8 +102,18 @@ val migration1To2 = object : Migration(1, 2) {
         db.execSQL("ALTER TABLE entries ADD COLUMN source TEXT NOT NULL DEFAULT 'User supplied'")
     }
 }
+val migration2To3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS capture_submissions (id TEXT NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("ALTER TABLE foods ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
+        listOf("foods", "entries").forEach { table ->
+            db.execSQL("ALTER TABLE $table ADD COLUMN basisQuantity REAL DEFAULT NULL")
+            db.execSQL("ALTER TABLE $table ADD COLUMN basisUnit TEXT DEFAULT NULL")
+        }
+    }
+}
 
-@Database(entities = [Profile::class, Food::class, Entry::class], version = 2, exportSchema = true)
+@Database(entities = [Profile::class, Food::class, Entry::class, CaptureSubmission::class], version = 3, exportSchema = true)
 abstract class NouriDatabase : RoomDatabase() { abstract fun dao(): NouriDao }
 
 data class AppState(val loading: Boolean = true, val profile: Profile? = null,
@@ -76,8 +121,63 @@ data class AppState(val loading: Boolean = true, val profile: Profile? = null,
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NouriViewModel(application: Application) : AndroidViewModel(application) {
+    private val mutations = Mutex()
+    private val revision = AtomicLong(0)
+    private val clearingDraft = AtomicBoolean(false)
+    val restoring = MutableStateFlow(false)
+    val captureDraft = MutableStateFlow<CaptureDraft?>(null)
+    val draftLoading = MutableStateFlow(true)
+    val draftError = MutableStateFlow<String?>(null)
+    private data class DraftWrite(val draft: CaptureDraft?, val done: CompletableDeferred<Unit>? = null)
+    private val draftWrites = Channel<DraftWrite>(Channel.UNLIMITED)
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val store = CaptureDraftStore(application)
+            try { captureDraft.value = store.read() }
+            catch (_: Exception) { draftError.value = "Your saved draft could not be read. Discard it to start again; your journal is unchanged." }
+            finally { draftLoading.value = false }
+            for (request in draftWrites) {
+                try {
+                    if (request.draft == null) store.clear() else store.write(request.draft)
+                    draftError.value = null
+                    request.done?.complete(Unit)
+                } catch (e: Exception) {
+                    draftError.value = "Draft could not be saved. Keep this form open and free some storage before leaving."
+                    request.done?.completeExceptionally(e)
+                }
+            }
+        }
+    }
+    fun updateDraft(draft: CaptureDraft) {
+        if (restoring.value || clearingDraft.get() || draftLoading.value) return
+        val updated = draft.copy(updatedAt = System.currentTimeMillis())
+        captureDraft.value = updated
+        draftWrites.trySend(DraftWrite(updated))
+    }
+    fun beginDraft(date: LocalDate, mode: String) { updateDraft(CaptureDraft(date = date.toString(), mode = mode)) }
+    private suspend fun clearDraft(expectedId: String? = null) {
+        if (expectedId != null && captureDraft.value?.id != expectedId) return
+        check(clearingDraft.compareAndSet(false, true)) { "Draft cleanup is already running." }
+        try {
+            val done = CompletableDeferred<Unit>()
+            draftWrites.send(DraftWrite(null, done))
+            done.await()
+            captureDraft.value = null
+            // Only app-private draft images are removed; gallery originals stay untouched.
+            withContext(Dispatchers.IO) {
+                getApplication<Application>().filesDir.resolve("draft_photos").listFiles()?.forEach {
+                    check(!it.exists() || it.delete()) { "A private draft photo could not be removed." }
+                }
+            }
+        } finally { clearingDraft.set(false) }
+    }
+    fun discardDraft(preserveReply: Boolean = false, onDone: () -> Unit = {}) = write {
+        clearDraft()
+        if (!preserveReply) getApplication<Application>().getSharedPreferences("chat_draft", 0).edit().remove("reply").apply()
+        onDone()
+    }
     private val database = Room.databaseBuilder(application, NouriDatabase::class.java, "nouri.db")
-        .addMigrations(migration1To2).build()
+        .addMigrations(migration1To2, migration2To3).build()
     private val dao = database.dao()
     private val reload = MutableStateFlow(0)
     val state = reload.flatMapLatest {
@@ -85,21 +185,71 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
             .catch { emit(AppState(loading = false, failure = "Unable to open your journal. Please retry.")) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppState())
     fun retry() { reload.value += 1 }
+    suspend fun exportJournal(): String = encodeBackup(dao.snapshot())
+    suspend fun exportCsv(): String = journalCsv(dao.backupEntries())
+    // Restoring the first profile removes onboarding from composition. Keep the committed
+    // operation and its cleanup alive in the ViewModel instead of the outgoing screen scope.
+    suspend fun restoreJournal(backup: JournalBackup) = viewModelScope.async {
+        check(restoring.compareAndSet(false, true)) { "A restore is already running." }
+        revision.incrementAndGet()
+        try {
+            mutations.withLock {
+                dao.restore(backup)
+                try {
+                    clearDraft()
+                    getApplication<Application>().getSharedPreferences("chat_draft", 0).edit().clear().apply()
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { draftError.value = "Journal restored, but old draft cleanup failed. Discard the saved draft before starting another capture." }
+            }
+        } finally { restoring.value = false }
+    }.await()
     var error = MutableStateFlow<String?>(null)
         private set
-    private fun write(action: suspend () -> Unit) = viewModelScope.launch {
-        try { action() }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { error.value = "Could not save your change. Please try again." }
+    private fun write(action: suspend () -> Unit): kotlinx.coroutines.Job {
+        val expectedRevision = revision.get()
+        return viewModelScope.launch {
+            try {
+                mutations.withLock {
+                    check(!restoring.value && revision.get() == expectedRevision) { "Journal changed during this operation." }
+                    action()
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { error.value = "Could not save your change. Please try again." }
+        }
     }
     fun saveProfile(profile: Profile) = write { dao.saveProfile(profile) }
     fun saveEntry(entry: Entry) = write { dao.saveEntry(entry) }
+    fun saveEntryConfirmed(entry: Entry, onSaved: () -> Unit) = write { dao.saveEntry(entry); onSaved() }
+    fun logEntry(entry: Entry, submissionId: String, onSaved: () -> Unit) = write {
+        dao.saveCapture(submissionId, listOf(entry))
+        onSaved()
+    }
+    fun copyMeal(entries: List<Entry>, submissionId: String, onSaved: () -> Unit) = write {
+        require(entries.isNotEmpty())
+        dao.saveCapture(submissionId, entries)
+        onSaved()
+    }
     fun saveReviewedEntries(entries: List<Entry>, onSaved: () -> Unit) = write {
         dao.saveEntries(entries)
         onSaved()
     }
+    fun saveCapture(draft: CaptureDraft, onSaved: () -> Unit) = write {
+        val entries = requireNotNull(draft.entries())
+        dao.saveCapture(draft.id, entries)
+        // A receipt prevents duplicate logging even if cleanup is interrupted after commit.
+        try { clearDraft(expectedId = draft.id) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { draftError.value = "Meal saved, but draft cleanup failed. Retrying this draft will not log it again." }
+        getApplication<Application>().getSharedPreferences("chat_draft", 0).edit().remove("reply").apply()
+        onSaved()
+    }
     fun deleteEntry(entry: Entry) = write { dao.deleteEntry(entry) }
-    fun addFood(food: Food) = write { dao.addFood(food) }
+    fun addFood(food: Food) = write { dao.saveLibraryFood(food) }
+    fun addFoodConfirmed(food: Food, onSaved: () -> Unit) = write { dao.saveLibraryFood(food); onSaved() }
+    fun updateFood(food: Food) = write { dao.updateFood(food) }
+    fun updateFoodConfirmed(food: Food, onSaved: () -> Unit) = write { dao.updateFood(food); onSaved() }
+    fun deleteFood(food: Food) = write { dao.deleteFood(food) }
+    fun deleteFoodConfirmed(food: Food, onDeleted: () -> Unit) = write { dao.deleteFood(food); onDeleted() }
     fun saveToLibrary(entry: Entry, onSaved: (Boolean) -> Unit) = write {
         val food = entry.libraryFood()
         val added = dao.saveLibraryFood(food)
@@ -112,8 +262,16 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     fun erase() = write {
         dao.erase()
         getApplication<Application>().getSharedPreferences("capture_settings", 0).edit().clear().apply()
+        getApplication<Application>().getSharedPreferences("chat_draft", 0).edit().clear().apply()
         getApplication<Application>().getSharedPreferences("energy_settings", 0).edit().clear().apply()
-        getApplication<Application>().cacheDir.resolve("meal_photos").listFiles()?.forEach { it.delete() }
+        getApplication<Application>().getSharedPreferences("backup_status", 0).edit().clear().apply()
+        try {
+            clearDraft()
+            withContext(Dispatchers.IO) { getApplication<Application>().cacheDir.resolve("meal_photos").listFiles()?.forEach {
+                check(!it.exists() || it.delete())
+            } }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { error.value = "Your journal was deleted, but some private photo/draft cleanup failed. Retry Delete all local data to finish cleanup." }
     }
     override fun onCleared() { database.close() }
 }
@@ -123,12 +281,12 @@ fun validNumber(value: String, min: Double, max: Double): Boolean =
 
 fun Food.entry(date: LocalDate, servings: Double, meal: String) = Entry(
     date = date.toString(), name = name, serving = serving, calories = calories,
-    protein = protein, carbs = carbs, fat = fat, servings = servings, meal = meal, source = source
+    protein = protein, carbs = carbs, fat = fat, servings = servings, meal = meal, source = source, basisQuantity = basisQuantity, basisUnit = basisUnit
 )
 fun List<Entry>.calories() = sumOf { it.calories * it.servings }.roundToInt()
 
 // Keep the original per-serving values: the library's serving count is chosen at logging time.
 fun Entry.libraryFood() = Food(name = name, serving = serving, calories = calories,
-    protein = protein, carbs = carbs, fat = fat, source = source)
+    protein = protein, carbs = carbs, fat = fat, source = source, basisQuantity = basisQuantity, basisUnit = basisUnit)
 
 fun Entry.repeatedOn(date: LocalDate) = copy(id = 0, date = date.toString())

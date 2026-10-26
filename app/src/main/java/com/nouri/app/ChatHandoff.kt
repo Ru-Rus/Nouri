@@ -24,13 +24,17 @@ internal fun mealShareIntent(context: Context, uri: Uri): Intent = Intent(Intent
 }
 
 @Composable
-internal fun ChatHandoff(photoUri: String?, onResult: (Suggestions) -> Unit) {
+internal fun ChatHandoff(photoUri: String?, draftStoreName: String = "chat_draft", onResult: (Suggestions) -> Unit) {
     val context = LocalContext.current
     val clipboard = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     val scope = rememberCoroutineScope()
-    var provider by rememberSaveable { mutableStateOf(chatProviders.first()) }
+    val draft = remember { context.getSharedPreferences(draftStoreName, Context.MODE_PRIVATE) }
+    var provider by rememberSaveable { mutableStateOf(draft.getString("provider", chatProviders.first()) ?: chatProviders.first()) }
     var providerMenu by remember { mutableStateOf(false) }
-    var reply by rememberSaveable { mutableStateOf("") }
+    var reply by rememberSaveable { mutableStateOf(draft.getString("reply", "") ?: "") }
+    LaunchedEffect(reply, provider) {
+        draft.edit().putString("reply", reply).putString("provider", provider).apply()
+    }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var preparing by remember { mutableStateOf(false) }
     fun copyPrompt() {

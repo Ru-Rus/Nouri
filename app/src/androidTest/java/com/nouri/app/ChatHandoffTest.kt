@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -18,18 +19,40 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
+import org.junit.Before
+import org.junit.After
 import org.junit.Test
 import java.io.File
 
 class ChatHandoffTest {
+    @Before @After fun clearTestDraft() {
+        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("test_chat_draft", 0).edit().clear().commit()
+    }
     @get:Rule val compose = createComposeRule()
     private val reply = """{"items":[{"name":"Rice","serving":"1 cup","calories":205,"protein":4,"carbs":45,"fat":0.4}],"notes":"Estimate"}"""
+
+    @Test fun replySurvivesClosingAndReopeningForm() {
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            if (visible.value) MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) { ChatHandoff(null, "test_chat_draft") {} }
+            }
+        }
+        compose.onNodeWithText("AI reply (JSON)").performScrollTo().performTextInput(reply)
+        compose.waitForIdle()
+        compose.runOnIdle { visible.value = false }
+        compose.waitForIdle()
+        compose.runOnIdle { visible.value = true }
+        compose.onNodeWithText("AI reply (JSON)").performScrollTo().assertTextContains(reply)
+        compose.onNodeWithText("Clear pasted reply").performScrollTo().performClick()
+        compose.onNodeWithText("Review pasted reply").performScrollTo().assertIsNotEnabled()
+    }
 
     @Test fun pasteRequiresReviewAndSurvivesSavedStateRestoration() {
         var result: Suggestions? = null
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { ChatHandoff(null) { result = it } } }
+            MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { ChatHandoff(null, "test_chat_draft") { result = it } } }
         }
         compose.onNodeWithText("Review pasted reply").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("AI reply (JSON)").performScrollTo().performTextInput(reply)
@@ -44,7 +67,7 @@ class ChatHandoffTest {
     @Test fun invalidReplyStaysInTheForm() {
         var imported = false
         compose.setContent {
-            MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { ChatHandoff(null) { imported = true } } }
+            MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { ChatHandoff(null, "test_chat_draft") { imported = true } } }
         }
         compose.onNodeWithText("AI reply (JSON)").performScrollTo().performTextInput("rice and beans")
         compose.onNodeWithText("Review pasted reply").performScrollTo().performClick()

@@ -37,13 +37,14 @@ private val Canvas = Color(0xFFF7F8F5)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { NouriApp() }
+        val openReply = intent.getBooleanExtra("open_reply", false)
+        setContent { NouriApp(openReply = openReply) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NouriApp(vm: NouriViewModel = viewModel()) {
+fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     val context = LocalContext.current
     val settings = remember { context.getSharedPreferences("appearance", 0) }
     var appearance by remember { mutableStateOf(settings.getString("theme", "System") ?: "System") }
@@ -62,25 +63,52 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val restoring by vm.restoring.collectAsStateWithLifecycle()
+    val draftLoading by vm.draftLoading.collectAsStateWithLifecycle()
+    val captureDraft by vm.captureDraft.collectAsStateWithLifecycle()
+    val draftError by vm.draftError.collectAsStateWithLifecycle()
+    var recovery by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val date = LocalDate.parse(dateText)
     var adding by rememberSaveable { mutableStateOf(false) }
-    var captureMode by rememberSaveable { mutableStateOf<String?>(null) }
+    var captureMode by rememberSaveable { mutableStateOf<String?>(if (openReply) "photo" else null) }
+    var requestedMode by rememberSaveable { mutableStateOf<String?>(null) }
+    var discardOnly by rememberSaveable { mutableStateOf(false) }
+    var sharedHandled by rememberSaveable { mutableStateOf(false) }
+    var preserveSharedReply by rememberSaveable { mutableStateOf(false) }
+    fun requestCapture(mode: String) {
+        if (draftLoading || restoring) return
+        if (captureDraft != null || draftError != null) requestedMode = mode
+        else { vm.beginDraft(date, mode); captureMode = mode; preserveSharedReply = false }
+    }
+    LaunchedEffect(draftLoading) {
+        if (!draftLoading && openReply && !sharedHandled) {
+            sharedHandled = true
+            preserveSharedReply = true
+            captureMode = null
+            requestCapture("photo")
+        }
+    }
     var editing by remember { mutableStateOf<Entry?>(null) }
+    var copyingMeal by remember { mutableStateOf<List<Entry>?>(null) }
     val snackbars = remember { SnackbarHostState() }
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) { notice?.let { snackbars.showSnackbar(it); notice = null } }
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF8DD5BE)) else lightColorScheme(primary = Teal, background = Canvas, surface = Color.White)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
-                state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                state.loading || draftLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 state.failure != null -> Page {
                     Title("Your journal is unavailable")
                     Text(state.failure!!)
                     Button(onClick = vm::retry) { Text("Retry") }
                 }
-                state.profile == null -> ProfileForm(null, vm::saveProfile)
+                state.profile == null -> if (recovery) Page {
+                    Title("Restore your journal")
+                    BackupPanel(vm, canExport = false)
+                    TextButton(onClick = { recovery = false }) { Text("Back to setup") }
+                } else ProfileForm(null, restore = { recovery = true }, save = vm::saveProfile)
                 else -> Scaffold(
                     snackbarHost = { SnackbarHost(snackbars) },
                     containerColor = MaterialTheme.colorScheme.background,
@@ -98,7 +126,9 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
                 ) { padding ->
                     Column(Modifier.padding(padding)) {
                         when (tab) {
-                            0 -> Today(state, date, { dateText = it.toString() }, { editing = it })
+                            0 -> Today(state, date, { dateText = it.toString() }, { editing = it }, draft = captureDraft,
+                                resume = { captureMode = captureDraft?.mode }, discard = { discardOnly = true }, draftError = draftError,
+                                copyMeal = { vm.error.value = null; copyingMeal = it })
                             1 -> Trends(state) { dateText = it.toString(); tab = 0 }
                             2 -> HealthScreen()
                             else -> ProfileScreen(state.profile!!, vm, appearance) {
@@ -111,24 +141,56 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
             }
             if (error != null) AlertDialog(
                 onDismissRequest = { vm.error.value = null },
-                title = { Text("Change wasn't saved") },
+                title = { Text(if (error!!.startsWith("Your journal was deleted")) "Cleanup incomplete" else "Change wasn't saved") },
                 text = { Text(error!!) },
-                confirmButton = { TextButton(onClick = { vm.error.value = null }) { Text("Dismiss") } }
+                confirmButton = { TextButton(onClick = {
+                    val cleanup = error?.startsWith("Your journal was deleted") == true
+                    vm.error.value = null
+                    if (cleanup) vm.erase()
+                }) { Text(if (error!!.startsWith("Your journal was deleted")) "Retry cleanup" else "Dismiss") } }
             )
+            if (restoring) Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
+                Surface { Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator()
+                    Text("Restoring your journal…")
+                } }
+            }
             if (adding) ModalBottomSheet(onDismissRequest = { adding = false }) {
-                FoodPicker(state.foods, date, vm::addFood, onCapture = { mode -> adding = false; captureMode = mode }) { vm.saveEntry(it); adding = false }
+                FoodPicker(state.foods, date, addFood = { food, done -> vm.error.value = null; vm.addFoodConfirmed(food, done) }, entries = state.entries,
+                    updateFood = { food, done -> vm.error.value = null; vm.updateFoodConfirmed(food, done) },
+                    deleteFood = { food, done -> vm.error.value = null; vm.deleteFoodConfirmed(food, done) },
+                    writeError = error, onCapture = { mode -> adding = false; requestCapture(mode) }) { entry, token, done ->
+                    vm.error.value = null
+                    vm.logEntry(entry, token) { done(); adding = false }
+                }
             }
             captureMode?.let { mode ->
                 Dialog(onDismissRequest = { captureMode = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        CaptureScreen(date, mode, vm) { captureMode = null }
+                        CaptureScreen(vm) { captureMode = null }
                     }
                 }
             }
+            if (requestedMode != null || discardOnly) AlertDialog(
+                onDismissRequest = { requestedMode = null; discardOnly = false; preserveSharedReply = false },
+                title = { Text(if (discardOnly) "Discard saved draft?" else "You have an unfinished draft") },
+                text = { Text(captureDraft?.let { "${it.date} · ${it.meal}. Resume it, or discard its review and private photos before starting again." }
+                    ?: "The stored draft could not be read. Discard it to start a new draft; logged meals stay unchanged.") },
+                confirmButton = { TextButton(onClick = {
+                    val mode = requestedMode
+                    vm.discardDraft(preserveReply = preserveSharedReply && mode != null) {
+                        if (mode != null) { vm.beginDraft(date, mode); captureMode = mode }
+                        requestedMode = null; discardOnly = false; preserveSharedReply = false
+                    }
+                }) { Text(if (discardOnly) "Discard draft" else "Discard & start new") } },
+                dismissButton = { if (!discardOnly && captureDraft != null) TextButton(onClick = {
+                    captureMode = captureDraft?.mode; requestedMode = null; preserveSharedReply = false
+                }) { Text("Resume draft") } else TextButton(onClick = { requestedMode = null; discardOnly = false; preserveSharedReply = false }) { Text("Cancel") } }
+            )
             editing?.let { entry ->
                 ModalBottomSheet(onDismissRequest = { editing = null }) {
                     EntryEditor(entry,
-                        save = { vm.saveEntry(it); editing = null },
+                        save = { vm.error.value = null; vm.saveEntryConfirmed(it) { editing = null } },
                         delete = { vm.deleteEntry(entry); editing = null },
                         saveFood = { current, done -> vm.error.value = null; vm.saveToLibrary(current) { added ->
                             done()
@@ -143,6 +205,10 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
                     )
                 }
             }
+            copyingMeal?.let { entries -> CopyMealDialog(entries, error, dismiss = { copyingMeal = null }) { copies, target, token, done ->
+                vm.error.value = null
+                vm.copyMeal(copies, token) { dateText = target.toString(); done(); notice = "Copied ${copies.size} foods to $target" }
+            } }
         }
     }
 }
@@ -170,13 +236,22 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
     }
 }
 
-@Composable private fun Today(state: AppState, date: LocalDate, changeDate: (LocalDate) -> Unit, edit: (Entry) -> Unit) {
+@Composable private fun Today(state: AppState, date: LocalDate, changeDate: (LocalDate) -> Unit, edit: (Entry) -> Unit,
+    draft: CaptureDraft? = null, resume: () -> Unit = {}, discard: () -> Unit = {}, draftError: String? = null,
+    copyMeal: (List<Entry>) -> Unit = {}) {
     val p = state.profile!!
     val entries = state.entries.filter { it.date == date.toString() }
     val context = LocalContext.current
     var calendar by remember { mutableStateOf<DatePickerDialog?>(null) }
     DisposableEffect(Unit) { onDispose { calendar?.dismiss() } }
     Page {
+        if (draft != null || draftError != null) Panel {
+            Text("Unfinished food draft", style = MaterialTheme.typography.titleMedium)
+            draft?.let { Text("${it.date} · ${it.meal} · Last edited ${java.time.Instant.ofEpochMilli(it.updatedAt).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d, HH:mm"))}") }
+            draftError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (draft != null) Button(onClick = resume) { Text("Resume draft") }
+            TextButton(onClick = discard) { Text("Discard saved draft") }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { changeDate(date.minusDays(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day") }
             Text(date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")), Modifier.weight(1f))
@@ -201,6 +276,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
             val group = entries.filter { it.meal == meal }
             if (group.isNotEmpty()) {
                 Text("$meal · ${group.calories()} kcal", fontWeight = FontWeight.Bold)
+                TextButton(onClick = { copyMeal(group) }) { Text("Repeat $meal / select foods") }
                 group.forEach { entry ->
                     Card(onClick = { edit(entry) }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
@@ -221,7 +297,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
     }
 }
 
-@Composable internal fun ProfileForm(existing: Profile?, save: (Profile) -> Unit) {
+@Composable internal fun ProfileForm(existing: Profile?, restore: (() -> Unit)? = null, save: (Profile) -> Unit) {
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
     var age by rememberSaveable { mutableStateOf(existing?.age?.toString() ?: "") }
     var height by rememberSaveable { mutableStateOf(existing?.heightCm?.toString() ?: "") }
@@ -239,6 +315,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
         (!track || (calories.toIntOrNull() in 1..10000 && protein.toIntOrNull() in 0..1000 && carbs.toIntOrNull() in 0..2000 && fat.toIntOrNull() in 0..1000))
     Page {
         Title(if (existing == null) "Welcome to Nouri" else "Your profile & goals")
+        restore?.let { OutlinedButton(onClick = it) { Text("Restore an existing journal") } }
         Text("A little awareness, a kinder routine. Your journal stays on this device. You can optionally share a meal photo to your AI chat and paste its estimate back here.")
         Field("Name", name) { name = it }
         Field("Age (18–120)", age, true) { age = it }
@@ -280,6 +357,7 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
 @Composable private fun ProfileScreen(profile: Profile, vm: NouriViewModel, appearance: String, changeAppearance: (String) -> Unit) {
     var edit by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    var help by rememberSaveable { mutableStateOf(false) }
     if (edit) Column {
         TextButton(onClick = { edit = false }) { Text("Back") }
         ProfileForm(profile) { vm.saveProfile(it); edit = false }
@@ -290,6 +368,15 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
         Text("BMI: ${"%.1f".format(profile.weightKg / ((profile.heightCm / 100) * (profile.heightCm / 100)))} · using saved profile measurements")
         Panel { Text("Your personal journal"); Text("Meals and profile are stored locally. Photo sharing opens Android's chooser so you can send it to your chosen AI chat, then paste the reply here. No AI API key, backend or local AI model is needed. Barcode lookup sends the code to Open Food Facts. No ads or analytics. Deleting local data does not delete photos or conversations you sent to another app.") }
         Button(onClick = { edit = true }) { Text("Edit profile, preferences & targets") }
+        BackupPanel(vm)
+        TextButton(onClick = { help = !help }) { Text(if (help) "Hide help & app information" else "Help & app information") }
+        if (help) Panel {
+            Text("Nouri ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+            Text("Manual logging, favorites, library search and meal reuse work offline. Product lookup needs internet. AI estimates use your separate chat account and are reviewed before logging.")
+            Text("Back up before changing phones or restoring a journal. JSON backups include profile, library, favorites, nutrition references and meals. CSV is for analysis. Photos, drafts, appearance and Health Connect records are excluded.")
+            Text("Drafts stay in private storage until logged, discarded, restored over or deleted with local data. Health Connect stays read-only and separate from Nouri totals. Sources remain attached to confirmed foods.")
+            Text("Open Food Facts data is community supplied under ODbL. Check package labels. No ads, analytics, AI API key or local model.")
+        }
         Text("Manual foods use values you provide. AI photo estimates and Open Food Facts barcode results need your review; source labels are saved with each entry.")
         OutlinedButton(onClick = { confirm = true }) { Text("Delete all local data") }
         Text("Nouri supports awareness and habits. It does not provide medical advice.")
@@ -300,61 +387,111 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
 }
 
-@Composable private fun FoodPicker(foods: List<Food>, date: LocalDate, addFood: (Food) -> Unit, onCapture: (String) -> Unit, log: (Entry) -> Unit) {
+@Composable private fun FoodPicker(foods: List<Food>, date: LocalDate, addFood: (Food, () -> Unit) -> Unit,
+    entries: List<Entry>, updateFood: (Food, () -> Unit) -> Unit, deleteFood: (Food, () -> Unit) -> Unit, writeError: String?,
+    onCapture: (String) -> Unit, log: (Entry, String, () -> Unit) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var creating by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Food?>(null) }
     var servings by rememberSaveable { mutableStateOf("1") }
     var meal by rememberSaveable { mutableStateOf("Snack") }
-    Column(Modifier.fillMaxWidth().heightIn(max = 650.dp).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var filter by rememberSaveable { mutableStateOf("All foods") }
+    var editingFood by remember { mutableStateOf<Food?>(null) }
+    var deletingFood by remember { mutableStateOf<Food?>(null) }
+    val submissionId = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    var saving by remember { mutableStateOf(false) }
+    var quantityUnit by rememberSaveable { mutableStateOf("servings") }
+    LaunchedEffect(writeError) { if (writeError != null) saving = false }
+    Column(Modifier.fillMaxWidth().heightIn(max = 650.dp).imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("Log something nourishing")
         Text("For ${date.format(DateTimeFormatter.ofPattern("MMM d"))}")
         Button(onClick = { onCapture("photo") }, modifier = Modifier.fillMaxWidth()) { Text("Take or choose a meal photo · AI") }
         OutlinedButton(onClick = { onCapture("barcode") }, modifier = Modifier.fillMaxWidth()) { Text("Scan a product barcode") }
-        if (creating) {
-            FoodForm { addFood(it); creating = false }
-            TextButton(onClick = { creating = false }) { Text("Back to search") }
+        if (creating || editingFood != null) {
+            key(editingFood?.id) { FoodForm(existing = editingFood, writeError = writeError) { changed, done ->
+                val finished = { done(); creating = false; editingFood = null; quantityUnit = "servings"; servings = "1"; selected = null }
+                if (editingFood == null) addFood(changed, finished) else updateFood(changed, finished)
+            } }
+            TextButton(onClick = { creating = false; editingFood = null }) { Text("Back to search") }
         } else {
             Field("Search your foods", query) { query = it }
             OutlinedButton(onClick = { creating = true }) { Text("Create a custom food") }
-            val results = foods.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            Choices("Show", filter, listOf("All foods", "Favorites", "Recent")) { filter = it; selected = null }
+            val recent = entries.sortedByDescending { it.id }.map { entry ->
+                val f = entry.libraryFood()
+                foods.firstOrNull { it.copy(id = 0, favorite = false) == f } ?: f
+            }.distinctBy { it.copy(id = 0, favorite = false) }.take(20)
+            val results = (when (filter) { "Favorites" -> foods.filter { it.favorite }; "Recent" -> recent; else -> foods })
+                .filter { it.name.contains(query.trim(), ignoreCase = true) }
             if (results.isEmpty()) Text(if (foods.isEmpty()) "Your food library is empty. Create a food using a package label to get started." else "No matching foods. Try another name or create one.")
             results.forEach { food ->
-                OutlinedButton(onClick = { selected = food }, modifier = Modifier.fillMaxWidth()) {
-                    Text("${if (selected?.id == food.id) "✓ " else ""}${food.name} · ${food.serving}")
+                OutlinedButton(onClick = { selected = food; quantityUnit = "servings"; servings = "1" }, modifier = Modifier.fillMaxWidth()) {
+                    Text("${if (selected == food) "✓ " else ""}${if (food.favorite) "★ " else ""}${food.name} · ${food.serving}")
                 }
             }
             selected?.let { food ->
                 Text("${food.name} · ${food.calories} kcal per ${food.serving}")
                 Text("Source: ${food.source}", style = MaterialTheme.typography.bodySmall)
-                Field("Servings (0.01–100)", servings, true) { servings = it }
+                if (food.id != 0L) {
+                    TextButton(onClick = { val changed = food.copy(favorite = !food.favorite); updateFood(changed) { selected = changed } }) { Text(if (food.favorite) "Remove favorite" else "Add to favorites") }
+                    TextButton(onClick = { editingFood = food }) { Text("Edit library food") }
+                    TextButton(onClick = { deletingFood = food }) { Text("Delete library food") }
+                }
+                if (food.basisQuantity != null && food.basisUnit != null) {
+                    Text("Nutrition reference: ${food.basisQuantity} ${food.basisUnit} per described serving")
+                    Choices("Enter amount as", quantityUnit, listOf("servings", food.basisUnit)) { quantityUnit = it; servings = if (it == "servings") "1" else food.basisQuantity.toString() }
+                }
+                Field("Amount ($quantityUnit)", servings, true) { servings = it }
                 Choices("Meal", meal, listOf("Breakfast", "Lunch", "Dinner", "Snack")) { meal = it }
-                Button(enabled = validNumber(servings, .01, 100.0), onClick = { log(food.entry(date, servings.toDouble(), meal)) }, modifier = Modifier.fillMaxWidth()) { Text("Add to journal") }
+                val factor = portionFactor(servings, quantityUnit, food.basisQuantity, food.basisUnit)
+                factor?.let { Text("${it} servings · ${(food.calories * it).roundToInt()} kcal") }
+                Button(enabled = !saving && factor != null, onClick = {
+                    saving = true
+                    log(food.entry(date, factor!!, meal), submissionId) { saving = false }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Saving…" else "Add to journal") }
             }
         }
         Spacer(Modifier.height(24.dp))
     }
+    deletingFood?.let { food -> AlertDialog(onDismissRequest = { deletingFood = null }, title = { Text("Delete library food?") },
+        text = { Text("Remove ${food.name} from your library? Previously logged meals keep their original nutrition and source.") },
+        confirmButton = { TextButton(onClick = { deleteFood(food) { selected = null; deletingFood = null } }) { Text("Delete from library") } },
+        dismissButton = { TextButton(onClick = { deletingFood = null }) { Text("Keep food") } }) }
 }
 
-@Composable private fun FoodForm(save: (Food) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var serving by rememberSaveable { mutableStateOf("") }
-    var calories by rememberSaveable { mutableStateOf("") }
-    var protein by rememberSaveable { mutableStateOf("") }
-    var carbs by rememberSaveable { mutableStateOf("") }
-    var fat by rememberSaveable { mutableStateOf("") }
-    var source by rememberSaveable { mutableStateOf("") }
+@Composable private fun FoodForm(existing: Food? = null, writeError: String? = null, save: (Food, () -> Unit) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
+    var serving by rememberSaveable { mutableStateOf(existing?.serving ?: "") }
+    var calories by rememberSaveable { mutableStateOf(existing?.calories?.toString() ?: "") }
+    var protein by rememberSaveable { mutableStateOf(existing?.protein?.toString() ?: "") }
+    var carbs by rememberSaveable { mutableStateOf(existing?.carbs?.toString() ?: "") }
+    var fat by rememberSaveable { mutableStateOf(existing?.fat?.toString() ?: "") }
+    var source by rememberSaveable { mutableStateOf(existing?.source ?: "") }
+    var basisUnit by rememberSaveable { mutableStateOf(existing?.basisUnit ?: "Described serving only") }
+    var basisQuantity by rememberSaveable { mutableStateOf(existing?.basisQuantity?.toString() ?: "") }
+    var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(writeError) { if (writeError != null) saving = false }
     Field("Food name", name) { name = it }
     Field("Serving (e.g. 100 g or 1 cup)", serving) { serving = it }
+    Choices("Known reference unit", basisUnit, listOf("Described serving only", "g", "ml")) { basisUnit = it }
+    if (basisUnit != "Described serving only") {
+        Field("$basisUnit in the described serving", basisQuantity, true) { basisQuantity = it }
+        Text("Use a known label/measured amount. This enables direct $basisUnit entry; no weight/volume conversion is assumed.")
+    }
     Field("Calories per serving (0–10000)", calories, true) { calories = it }
     Field("Protein per serving (g, 0–1000)", protein, true) { protein = it }
     Field("Carbs per serving (g, 0–2000)", carbs, true) { carbs = it }
     Field("Fat per serving (g, 0–1000)", fat, true) { fat = it }
     Field("Source (e.g. package label / brand)", source) { source = it }
     val valid = name.isNotBlank() && serving.isNotBlank() && source.isNotBlank() && calories.toIntOrNull() in 0..10000 &&
-        validNumber(protein, 0.0, 1000.0) && validNumber(carbs, 0.0, 2000.0) && validNumber(fat, 0.0, 1000.0)
+        validNumber(protein, 0.0, 1000.0) && validNumber(carbs, 0.0, 2000.0) && validNumber(fat, 0.0, 1000.0) &&
+        (basisUnit == "Described serving only" || validNumber(basisQuantity, .000001, 1000000.0))
     Text("Enter all nutrition values per serving, including zero when appropriate.")
-    Button(enabled = valid, onClick = { save(Food(name = name.trim(), serving = serving.trim(), calories = calories.toInt(), protein = protein.toDouble(), carbs = carbs.toDouble(), fat = fat.toDouble(), source = source.trim())) }) { Text("Save food") }
+    Button(enabled = valid && !saving, onClick = {
+        saving = true
+        save(Food(id = existing?.id ?: 0, name = name.trim(), serving = serving.trim(), calories = calories.toInt(), protein = protein.toDouble(), carbs = carbs.toDouble(), fat = fat.toDouble(), source = source.trim(), favorite = existing?.favorite ?: false,
+            basisQuantity = if (basisUnit == "Described serving only") null else basisQuantity.toDouble(), basisUnit = basisUnit.takeIf { it != "Described serving only" })) { saving = false }
+    }) { Text(if (saving) "Saving…" else "Save food") }
 }
 
 @Composable internal fun EntryEditor(entry: Entry, save: (Entry) -> Unit, delete: () -> Unit,
@@ -366,21 +503,23 @@ fun NouriApp(vm: NouriViewModel = viewModel()) {
     var savingFood by remember { mutableStateOf(false) }
     var savedFood by rememberSaveable(entry.id) { mutableStateOf(false) }
     var copying by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var calendar by remember { mutableStateOf<DatePickerDialog?>(null) }
     DisposableEffect(Unit) { onDispose { calendar?.dismiss() } }
-    LaunchedEffect(writeError) { if (writeError != null) { savingFood = false; copying = false } }
-    val valid = validNumber(servings, .01, 100.0)
+    LaunchedEffect(writeError) { if (writeError != null) { savingFood = false; copying = false; saving = false } }
+    val valid = validNumber(servings, .000001, 10000.0)
     val targetDate = runCatching { LocalDate.parse(target) }.getOrNull()
     fun current() = entry.copy(servings = servings.toDouble(), meal = meal)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Title(entry.name)
         Text("Logged on ${LocalDate.parse(entry.date).format(DateTimeFormatter.ofPattern("MMM d, yyyy"))}")
         Text("One serving: ${entry.serving}")
-        Field("Servings (0.01–100)", servings, true) { servings = it }
+        if (entry.basisQuantity != null) Text("Reference: ${entry.basisQuantity} ${entry.basisUnit} per serving")
+        Field("Servings (0.000001–10000)", servings, true) { servings = it }
         Choices("Meal", meal, listOf("Breakfast", "Lunch", "Dinner", "Snack")) { meal = it }
-        Button(enabled = validNumber(servings, .01, 100.0), onClick = { save(entry.copy(servings = servings.toDouble(), meal = meal)) }) { Text("Save changes") }
+        Button(enabled = valid && !saving, onClick = { saving = true; save(entry.copy(servings = servings.toDouble(), meal = meal)) }) { Text(if (saving) "Saving…" else "Save changes") }
         HorizontalDivider()
         Text("Use this food again", style = MaterialTheme.typography.titleMedium)
         Text("Save its original serving and nutrition to your food library, so you can find it in Log food without asking AI again.")

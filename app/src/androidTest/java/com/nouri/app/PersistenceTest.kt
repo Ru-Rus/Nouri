@@ -12,6 +12,61 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PersistenceTest {
+    @Test fun repeatedSubmissionLogsOnceAndLibraryChangesKeepHistory(): Unit = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), NouriDatabase::class.java).build()
+        try {
+            val dao = db.dao()
+            val f = Food(name = "Rice", serving = "cup", calories = 205, protein = 4.0, carbs = 45.0, fat = .4)
+            val id = dao.addFood(f)
+            val entry = f.entry(java.time.LocalDate.of(2026, 10, 26), .5, "Lunch")
+            assertTrue(dao.saveCapture("one-confirmation", listOf(entry)))
+            assertFalse(dao.saveCapture("one-confirmation", listOf(entry)))
+            assertEquals(1, dao.entries().first().size)
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_capture BEFORE INSERT ON entries BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+            try { dao.saveCapture("retry-after-failure", listOf(entry)); fail("Expected insertion failure") }
+            catch (_: android.database.sqlite.SQLiteException) { }
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_capture")
+            assertTrue(dao.saveCapture("retry-after-failure", listOf(entry)))
+            assertFalse(dao.saveCapture("retry-after-failure", listOf(entry)))
+            dao.updateFood(f.copy(id = id, calories = 999, favorite = true))
+            assertTrue(dao.libraryFoods().single().favorite)
+            assertFalse(dao.saveLibraryFood(f.copy(calories = 999)))
+            dao.deleteFood(dao.libraryFoods().single())
+            assertTrue(dao.entries().first().all { it.calories == 205 })
+        } finally { db.close() }
+    }
+    @Test fun backupRestoreReplacesJournalAndPreservesPortions(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, NouriDatabase::class.java).build()
+        try {
+            val dao = db.dao()
+            dao.saveProfile(Profile(name = "Original"))
+            val food = Food(name = "Rice", serving = "cup", calories = 205, protein = 4.0, carbs = 45.0, fat = .4)
+            dao.addFood(food)
+            dao.saveEntry(food.entry(java.time.LocalDate.of(2026, 10, 26), .5, "Lunch"))
+            val backup = decodeBackup(encodeBackup(dao.snapshot()))
+            dao.erase()
+            dao.saveProfile(Profile(name = "Replacement"))
+            dao.restore(backup)
+            assertEquals("Original", dao.profile().first()!!.name)
+            assertEquals(1, dao.libraryFoods().size)
+            assertEquals(.5, dao.entries().first().single().servings, .001)
+            dao.restore(backup)
+            assertEquals(1, dao.entries().first().size)
+            val invalid = backup.copy(foods = listOf(food.copy(id = 7), food.copy(id = 7)))
+            // Restore assigns fresh IDs, including when an external snapshot contains IDs.
+            dao.restore(invalid)
+            assertEquals(2, dao.libraryFoods().size)
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_food BEFORE INSERT ON foods BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+            try {
+                dao.restore(backup.copy(profile = Profile(name = "Must roll back")))
+                fail("Expected insertion failure")
+            } catch (_: android.database.sqlite.SQLiteException) { }
+            assertEquals("Original", dao.profile().first()!!.name)
+            assertEquals(2, dao.libraryFoods().size)
+            assertEquals(1, dao.entries().first().size)
+        } finally { db.close() }
+    }
     @Test fun reuseKeepsOriginalAndDoesNotDuplicateLibraryFoods(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, NouriDatabase::class.java).build()
