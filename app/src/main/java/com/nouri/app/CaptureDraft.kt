@@ -95,12 +95,19 @@ internal class CaptureDraftStore(context: Context, fileName: String = "capture-d
 }
 
 internal fun readBounded(input: java.io.InputStream, limit: Int): ByteArray {
+    require(limit >= 0) { "Invalid file size limit." }
     val output = java.io.ByteArrayOutputStream()
     val buffer = ByteArray(8192)
     while (output.size() <= limit) {
-        val count = input.read(buffer, 0, minOf(buffer.size, limit + 1 - output.size()))
+        val count = input.read(buffer, 0, minOf(buffer.size.toLong(), limit.toLong() + 1 - output.size()).toInt())
         if (count < 0) break
         if (count > 0) output.write(buffer, 0, count)
+        else {
+            // A provider returning zero must not trap the reader in a busy loop.
+            val next = input.read()
+            if (next < 0) break
+            output.write(next)
+        }
     }
     require(output.size() <= limit) { "File exceeds the size limit." }
     return output.toByteArray()

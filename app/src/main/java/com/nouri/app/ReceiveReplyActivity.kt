@@ -1,4 +1,5 @@
 package com.nouri.app
+import androidx.core.content.edit
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -20,7 +21,7 @@ class ReceiveReplyActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Review shared AI reply?")
             .setMessage("This replaces any saved AI reply draft and opens Nouri for review. Choose the correct AI provider and check every food before logging. Nothing is logged automatically.")
             .setPositiveButton("Open for review") { _, _ ->
-                getSharedPreferences("chat_draft", MODE_PRIVATE).edit().putString("reply", reply).apply()
+                getSharedPreferences("chat_draft", MODE_PRIVATE).edit { putString("reply", reply) }
                 startActivity(Intent(this, MainActivity::class.java).putExtra("open_reply", true)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
                 finish()

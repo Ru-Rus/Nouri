@@ -1,10 +1,12 @@
-﻿package com.nouri.app
+package com.nouri.app
+import androidx.core.content.edit
 
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,7 +35,7 @@ internal fun ChatHandoff(photoUri: String?, draftStoreName: String = "chat_draft
     var providerMenu by remember { mutableStateOf(false) }
     var reply by rememberSaveable { mutableStateOf(draft.getString("reply", "") ?: "") }
     LaunchedEffect(reply, provider) {
-        draft.edit().putString("reply", reply).putString("provider", provider).apply()
+        draft.edit { putString("reply", reply); putString("provider", provider) }
     }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var preparing by remember { mutableStateOf(false) }
@@ -58,7 +60,7 @@ internal fun ChatHandoff(photoUri: String?, draftStoreName: String = "chat_draft
             scope.launch {
                 preparing = true
                 try {
-                    val sharedUri = prepareSharedPhoto(context, Uri.parse(photoUri))
+                    val sharedUri = prepareSharedPhoto(context, requireNotNull(photoUri).toUri())
                     copyPrompt()
                     context.startActivity(Intent.createChooser(mealShareIntent(context, sharedUri), "Share to your AI chat"))
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -74,7 +76,7 @@ internal fun ChatHandoff(photoUri: String?, draftStoreName: String = "chat_draft
             else -> null
         }
         if (chatUrl != null) OutlinedButton(onClick = {
-            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(chatUrl))) }
+            try { context.startActivity(Intent(Intent.ACTION_VIEW, chatUrl.toUri())) }
             catch (_: Exception) { message = "No browser could be opened. Open your AI chat manually." }
         }, modifier = Modifier.fillMaxWidth()) { Text("Open $provider") }
         Text("3. Return here and paste the reply", style = MaterialTheme.typography.titleMedium)

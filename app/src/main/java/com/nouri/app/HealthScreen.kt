@@ -2,12 +2,14 @@
 package com.nouri.app
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -26,6 +28,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -37,7 +40,7 @@ class HealthPrivacyActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         Text("Health data & privacy", style = MaterialTheme.typography.headlineSmall)
                         Text(healthPrivacy)
                         Button(onClick = { finish() }) { Text("Back") }
@@ -77,14 +80,23 @@ internal fun HealthScreen() {
     var end by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var loaded by remember { mutableStateOf(false) }
     var requestGeneration by remember { mutableIntStateOf(0) }
-    fun clear() { records = emptyList(); next = null; loaded = false; requestGeneration++ }
+    var readJob by remember { mutableStateOf<Job?>(null) }
+    var categoryQuery by rememberSaveable { mutableStateOf("") }
+    fun cancelRead() { requestGeneration++; readJob?.cancel(); readJob = null; busy = false }
+    fun clear() { cancelRead(); records = emptyList(); next = null; loaded = false; message = null }
+    var accessGeneration by remember { mutableIntStateOf(0) }
     fun refresh() {
+        clear()
+        status = health.status
+        connected = false
+        val generation = ++accessGeneration
         scope.launch {
-            status = health.status
-            clear()
-            try { grants = health.granted(); connected = true }
+            try {
+                val latest = health.granted()
+                if (generation == accessGeneration) { grants = latest; connected = true }
+            }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { grants = emptySet(); message = "Could not check access. Retry or open Health Connect." }
+            catch (_: Exception) { if (generation == accessGeneration) { grants = emptySet(); message = "Could not check access. Retry or open Health Connect." } }
         }
     }
     val permissions = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { refresh() }
@@ -96,23 +108,27 @@ internal fun HealthScreen() {
     val permitted = if (medical) medicalPermissions[selected.coerceIn(medicalPermissions.indices)] in grants
         else HealthPermission.getReadPermission(type) in grants
     fun load(more: Boolean) {
+        if (busy || (more && next == null)) return
         val first = runCatching { LocalDate.parse(start) }.getOrNull()
         val last = runCatching { LocalDate.parse(end) }.getOrNull()
         if (!medical && (first == null || last == null || first > last)) { message = "Enter valid dates in order (YYYY-MM-DD)."; return }
         val generation = requestGeneration
-        scope.launch {
-            busy = true; message = null
+        val pageToken = if (more) next else null
+        val category = selected
+        val isMedical = medical
+        busy = true; message = null
+        readJob = scope.launch {
             try {
-                val result = if (medical) health.medicalPage(selected, if (more) next else null)
-                    else health.page(type, first!!, last!!, if (more) next else null)
+                val result = if (isMedical) health.medicalPage(category, pageToken)
+                    else health.page(type, first!!, last!!, pageToken)
                 if (generation == requestGeneration) {
                     records = if (more) records + result.records else result.records
                     next = result.next; loaded = true
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: SecurityException) { clear(); message = "Access was denied or revoked, or this range requires history access. Check permissions and try again." }
-            catch (_: Exception) { message = "Could not read this category. Check Health Connect, shorten the date range, or retry after a moment." }
-            finally { busy = false }
+            catch (_: SecurityException) { if (generation == requestGeneration) { clear(); message = "Access was denied or revoked, or this range requires history access. Check permissions and try again." } }
+            catch (_: Exception) { if (generation == requestGeneration) message = "Could not read this category. Check Health Connect, shorten the date range, or retry after a moment." }
+            finally { if (generation == requestGeneration) { busy = false; readJob = null } }
         }
     }
     fun openSettings() {
@@ -127,7 +143,7 @@ internal fun HealthScreen() {
         if (status != HealthConnectClient.SDK_AVAILABLE) item {
             Text(if (status == HealthConnectClient.SDK_UNAVAILABLE) "Health Connect is unavailable on this device." else "Install or update Health Connect to connect.")
             OutlinedButton(onClick = {
-                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata"))) }
+                try { context.startActivity(Intent(Intent.ACTION_VIEW, "https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata".toUri())) }
                 catch (_: Exception) { message = "Open the Play Store and search for Health Connect." }
             }) { Text("Get Health Connect") }
         }
@@ -144,20 +160,23 @@ internal fun HealthScreen() {
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!medical, { if (!busy) { medical = false; selected = 24; clear() } }, label = { Text("Fitness & health") })
-                    if (medicalSupported) FilterChip(medical, { if (!busy) { medical = true; selected = 0; clear() } }, label = { Text("Medical") })
+                    FilterChip(!medical, { medical = false; selected = healthTypes.indexOf(androidx.health.connect.client.records.NutritionRecord::class); categoryQuery = ""; clear() }, label = { Text("Fitness & health") })
+                    if (medicalSupported) FilterChip(medical, { medical = true; selected = 0; categoryQuery = ""; clear() }, label = { Text("Medical") })
                 }
                 var menu by remember { mutableStateOf(false) }
                 val names = if (medical) medicalTypes else healthTypes.map { it.healthLabel() }
+                OutlinedTextField(categoryQuery, { categoryQuery = it }, Modifier.fillMaxWidth(), label = { Text("Find a health category") }, singleLine = true)
+                val matches = names.withIndex().filter { it.value.contains(categoryQuery.trim(), ignoreCase = true) }
+                if (matches.isEmpty()) Text("No matching categories. Try another name.")
                 Box {
-                    OutlinedButton(enabled = !busy, onClick = { menu = true }) { Text(names[selected.coerceIn(names.indices)]) }
+                    OutlinedButton(onClick = { menu = true }) { Text(names[selected.coerceIn(names.indices)]) }
                     DropdownMenu(menu, { menu = false }, modifier = Modifier.heightIn(max = 350.dp)) {
-                        names.forEachIndexed { index, label -> DropdownMenuItem(text = { Text(label) }, onClick = { selected = index; menu = false; clear() }) }
+                        matches.forEach { (index, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { selected = index; menu = false; clear() }) }
                     }
                 }
                 if (!medical) {
-                    OutlinedTextField(start, { start = it; clear() }, enabled = !busy, label = { Text("From (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(end, { end = it; clear() }, enabled = !busy, label = { Text("Through (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(start, { start = it; clear() }, label = { Text("From (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(end, { end = it; clear() }, label = { Text("Through (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
                     if (HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY in grants) TextButton(enabled = !busy, onClick = { start = "1970-01-01"; clear() }) { Text("Use all available history") }
                 } else Text("Medical records cover all available dates, independently of the fitness date range. Tap a record to inspect its FHIR data.")
                 if (!permitted && connected) Text("This category has not been allowed. Grant its read permission above.")
@@ -166,7 +185,10 @@ internal fun HealthScreen() {
             }
         }
         message?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Reading on this device…") }
+        if (busy) item {
+            LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Reading on this device…")
+            TextButton(onClick = { cancelRead(); message = "Read cancelled. Previously loaded records are unchanged." }) { Text("Cancel read") }
+        }
         if (loaded && records.isEmpty()) item { Text("No records found for this category and range. Make sure your other health apps are writing to Health Connect.") }
         if (records.isNotEmpty()) item { Text("${records.size} records loaded${if (next != null) " · more available" else " · end of results"}") }
         itemsIndexed(records) { index, record ->

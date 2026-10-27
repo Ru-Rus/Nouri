@@ -1,4 +1,5 @@
-﻿package com.nouri.app
+package com.nouri.app
+import androidx.core.content.edit
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
@@ -24,6 +25,10 @@ import kotlinx.coroutines.async
 
 @Entity(tableName = "capture_submissions")
 data class CaptureSubmission(@PrimaryKey val id: String)
+
+internal class DeletedEntryUndo(val entry: Entry, val revision: Long) {
+    var consumed = false
+}
 
 @Entity(tableName = "profile")
 data class Profile(
@@ -90,6 +95,7 @@ interface NouriDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveEntry(entry: Entry)
     @Insert suspend fun saveEntries(entries: List<Entry>)
     @Delete suspend fun deleteEntry(entry: Entry)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun restoreDeletedEntry(entry: Entry): Long
     @Query("DELETE FROM entries") suspend fun clearEntries()
     @Query("DELETE FROM foods") suspend fun clearFoods()
     @Query("DELETE FROM profile") suspend fun clearProfile()
@@ -133,13 +139,25 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             val store = CaptureDraftStore(application)
-            try { captureDraft.value = store.read() }
+            var persisted: CaptureDraft? = null
+            val photoDirectory = application.filesDir.resolve("draft_photos")
+            val photoAuthority = "${application.packageName}.photos"
+            try {
+                persisted = store.read()
+                captureDraft.value = persisted
+            }
             catch (_: Exception) { draftError.value = "Your saved draft could not be read. Discard it to start again; your journal is unchanged." }
             finally { draftLoading.value = false }
+            if (draftError.value == null) try { cleanupDraftPhotos(photoDirectory, null, persisted, photoAuthority) }
+            catch (_: Exception) { draftError.value = "Your draft is available, but unused private photo cleanup failed. Retry discard or Delete all local data to finish cleanup." }
             for (request in draftWrites) {
                 try {
                     if (request.draft == null) store.clear() else store.write(request.draft)
+                    val previous = persisted
+                    persisted = request.draft
                     draftError.value = null
+                    try { cleanupDraftPhotos(photoDirectory, previous, persisted, photoAuthority) }
+                    catch (_: Exception) { draftError.value = "Draft saved, but some unused private photos could not be removed. Retry discard or Delete all local data to finish cleanup." }
                     request.done?.complete(Unit)
                 } catch (e: Exception) {
                     draftError.value = "Draft could not be saved. Keep this form open and free some storage before leaving."
@@ -173,7 +191,7 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun discardDraft(preserveReply: Boolean = false, onDone: () -> Unit = {}) = write {
         clearDraft()
-        if (!preserveReply) getApplication<Application>().getSharedPreferences("chat_draft", 0).edit().remove("reply").apply()
+        if (!preserveReply) getApplication<Application>().getSharedPreferences("chat_draft", 0).edit { remove("reply") }
         onDone()
     }
     private val database = Room.databaseBuilder(application, NouriDatabase::class.java, "nouri.db")
@@ -197,7 +215,7 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
                 dao.restore(backup)
                 try {
                     clearDraft()
-                    getApplication<Application>().getSharedPreferences("chat_draft", 0).edit().clear().apply()
+                    getApplication<Application>().getSharedPreferences("chat_draft", 0).edit { clear() }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { draftError.value = "Journal restored, but old draft cleanup failed. Discard the saved draft before starting another capture." }
             }
@@ -218,6 +236,7 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun saveProfile(profile: Profile) = write { dao.saveProfile(profile) }
+    fun saveProfileConfirmed(profile: Profile, onSaved: () -> Unit) = write { dao.saveProfile(profile); onSaved() }
     fun saveEntry(entry: Entry) = write { dao.saveEntry(entry) }
     fun saveEntryConfirmed(entry: Entry, onSaved: () -> Unit) = write { dao.saveEntry(entry); onSaved() }
     fun logEntry(entry: Entry, submissionId: String, onSaved: () -> Unit) = write {
@@ -240,10 +259,20 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         try { clearDraft(expectedId = draft.id) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { draftError.value = "Meal saved, but draft cleanup failed. Retrying this draft will not log it again." }
-        getApplication<Application>().getSharedPreferences("chat_draft", 0).edit().remove("reply").apply()
+        getApplication<Application>().getSharedPreferences("chat_draft", 0).edit { remove("reply") }
         onSaved()
     }
     fun deleteEntry(entry: Entry) = write { dao.deleteEntry(entry) }
+    internal fun deleteEntryWithUndo(entry: Entry, onDeleted: (DeletedEntryUndo) -> Unit) = write {
+        dao.deleteEntry(entry)
+        onDeleted(DeletedEntryUndo(entry, revision.get()))
+    }
+    internal fun undoDeletion(ticket: DeletedEntryUndo, onRestored: () -> Unit) = write {
+        check(!ticket.consumed && ticket.revision == revision.get()) { "This deletion can no longer be undone." }
+        check(dao.restoreDeletedEntry(ticket.entry) != -1L) { "The original row ID is already in use." }
+        ticket.consumed = true
+        onRestored()
+    }
     fun addFood(food: Food) = write { dao.saveLibraryFood(food) }
     fun addFoodConfirmed(food: Food, onSaved: () -> Unit) = write { dao.saveLibraryFood(food); onSaved() }
     fun updateFood(food: Food) = write { dao.updateFood(food) }
@@ -261,10 +290,11 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun erase() = write {
         dao.erase()
-        getApplication<Application>().getSharedPreferences("capture_settings", 0).edit().clear().apply()
-        getApplication<Application>().getSharedPreferences("chat_draft", 0).edit().clear().apply()
-        getApplication<Application>().getSharedPreferences("energy_settings", 0).edit().clear().apply()
-        getApplication<Application>().getSharedPreferences("backup_status", 0).edit().clear().apply()
+        revision.incrementAndGet() // Old undo actions must never repopulate a deleted journal.
+        getApplication<Application>().getSharedPreferences("capture_settings", 0).edit { clear() }
+        getApplication<Application>().getSharedPreferences("chat_draft", 0).edit { clear() }
+        getApplication<Application>().getSharedPreferences("energy_settings", 0).edit { clear() }
+        getApplication<Application>().getSharedPreferences("backup_status", 0).edit { clear() }
         try {
             clearDraft()
             withContext(Dispatchers.IO) { getApplication<Application>().cacheDir.resolve("meal_photos").listFiles()?.forEach {

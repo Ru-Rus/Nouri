@@ -175,6 +175,7 @@ fun CaptureScreen(vm: NouriViewModel, close: () -> Unit) {
             field("Protein (g)", r.protein, true) { update(r.copy(protein = it)) }
             field("Carbs (g)", r.carbs, true) { update(r.copy(carbs = it)) }
             field("Fat (g)", r.fat, true) { update(r.copy(fat = it)) }
+            nutritionReviewNote(r.calories, r.protein, r.carbs, r.fat)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             var basisMenu by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(enabled = !saving, onClick = { basisMenu = true }) { Text("Known reference: ${r.basisUnit ?: "Described serving only"}") }

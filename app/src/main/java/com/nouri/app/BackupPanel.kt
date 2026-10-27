@@ -1,4 +1,5 @@
 package com.nouri.app
+import androidx.core.content.edit
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,10 +35,10 @@ internal fun BackupPanel(vm: NouriViewModel, canExport: Boolean = true) {
                 withContext(Dispatchers.IO) {
                     val text = vm.exportJournal()
                     require(text.toByteArray(Charsets.UTF_8).size <= MAX_BACKUP_BYTES)
-                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use { it.write(text) }
+                    writeDocument(text) { context.contentResolver.openOutputStream(uri, "wt") }
                 }
                 lastExport = Instant.now().toString()
-                settings.edit().putString("last_export", lastExport).apply()
+                settings.edit { putString("last_export", lastExport) }
                 if (pending != null) safetyCopy = true
                 message = "Journal exported successfully. Keep the backup somewhere safe."
             } catch (e: CancellationException) { throw e }
@@ -51,7 +52,7 @@ internal fun BackupPanel(vm: NouriViewModel, canExport: Boolean = true) {
             try {
                 withContext(Dispatchers.IO) {
                     val text = vm.exportCsv()
-                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use { it.write(text) }
+                    writeDocument(text) { context.contentResolver.openOutputStream(uri, "wt") }
                 }
                 message = "CSV exported for analysis. Use JSON backups to restore a journal."
             } catch (e: CancellationException) { throw e }

@@ -6,6 +6,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Assert.*
@@ -15,6 +18,26 @@ import java.time.LocalDate
 
 class ChartsUiTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun dailyListDistinguishesMissingAndZeroAndOpensJournalAtLargeText() {
+        val today = LocalDate.now()
+        var opened: LocalDate? = null
+        val zero = Entry(date = today.toString(), name = "Recorded zero", serving = "1", calories = 0,
+            protein = 0.0, carbs = 0.0, fat = 0.0)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                MaterialTheme {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        DailyNutritionList(chartDays(listOf(zero), today, 2)) { opened = it }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("0 kcal · 1 foods recorded", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("No entry", substring = false).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(today.minusDays(1), opened) }
+    }
+
     @Test fun rangeSelectionAndBarOpenTheCorrectJournalDay() {
         var opened: LocalDate? = null
         val oldest = LocalDate.now().minusDays(6)

@@ -19,7 +19,9 @@ internal data class ChartDay(val date: LocalDate, val entries: List<Entry>) {
 }
 internal fun chartDays(entries: List<Entry>, end: LocalDate, count: Int): List<ChartDay> {
     require(count in 1..366)
-    val grouped = entries.groupBy { it.date }
+    val first = end.minusDays((count - 1).toLong()).toString()
+    val last = end.toString()
+    val grouped = entries.asSequence().filter { it.date >= first && it.date <= last }.groupBy { it.date }
     return (count - 1 downTo 0).map { offset ->
         val date = end.minusDays(offset.toLong())
         ChartDay(date, grouped[date.toString()].orEmpty())

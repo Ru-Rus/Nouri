@@ -12,6 +12,22 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PersistenceTest {
+    @Test fun undoPreservesSnapshotAndCannotOverwriteAnExistingRow(): Unit = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), NouriDatabase::class.java).build()
+        try {
+            val dao = db.dao()
+            val entry = Entry(id = 42, date = "2026-10-27", name = "Synthetic food", serving = "100 g",
+                calories = 200, protein = 4.0, carbs = 40.0, fat = 2.0, servings = .5,
+                source = "Package label", basisQuantity = 100.0, basisUnit = "g")
+            dao.saveEntry(entry)
+            dao.deleteEntry(entry)
+            assertTrue(dao.entries().first().isEmpty())
+            assertEquals(42L, dao.restoreDeletedEntry(entry))
+            assertEquals(entry, dao.entries().first().single())
+            assertEquals(-1L, dao.restoreDeletedEntry(entry.copy(name = "Must not overwrite")))
+            assertEquals(entry, dao.entries().first().single())
+        } finally { db.close() }
+    }
     @Test fun repeatedSubmissionLogsOnceAndLibraryChangesKeepHistory(): Unit = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), NouriDatabase::class.java).build()
         try {

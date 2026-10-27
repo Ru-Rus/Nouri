@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -42,7 +43,8 @@ internal fun CalorieRing(eaten: Int, target: Int) {
     val primary = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceVariant
     val progress = (eaten.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+    val largeText = LocalDensity.current.fontScale >= 1.3f
+    val ring: @Composable () -> Unit = {
         Box(Modifier.size(124.dp).semantics { contentDescription = "$eaten of $target kcal recorded. ${(eaten.toDouble() / target.coerceAtLeast(1) * 100).roundToInt()} percent of target." }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val stroke = 12.dp.toPx()
@@ -53,12 +55,16 @@ internal fun CalorieRing(eaten: Int, target: Int) {
             }
             Text("${(eaten.toDouble() / target.coerceAtLeast(1) * 100).roundToInt()}%", style = MaterialTheme.typography.headlineSmall)
         }
+    }
+    val summary: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("$eaten kcal eaten", style = MaterialTheme.typography.titleLarge)
             Text("$target kcal target")
             Text(if (eaten <= target) "${target - eaten} kcal remaining" else "${eaten - target} kcal above target")
         }
     }
+    if (largeText) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) { ring(); summary() }
+    else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) { ring(); summary() }
 }
 
 @Composable
@@ -86,8 +92,10 @@ internal fun SliceChart(title: String, slices: List<NutritionSlice>, explanation
         slices.forEachIndexed { index, slice ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.size(12.dp).background(colors[index % colors.size], CircleShape))
-                Text(slice.label, Modifier.weight(1f))
-                Text("${slice.value.roundToInt()} kcal · ${if (total > 0) (slice.value / total * 100).roundToInt() else 0}%")
+                Column(Modifier.weight(1f)) {
+                    Text(slice.label)
+                    Text("${slice.value.roundToInt()} kcal · ${if (total > 0) (slice.value / total * 100).roundToInt() else 0}%")
+                }
             }
         }
         if (total <= 0) Text("No positive energy values recorded yet.")
@@ -189,34 +197,79 @@ internal fun CumulativeLine(days: List<ChartDay>) {
 @Composable
 internal fun Trends(state: AppState, openDay: (LocalDate) -> Unit) {
     var range by rememberSaveable { mutableIntStateOf(7) }
+    var custom by rememberSaveable { mutableStateOf(false) }
+    var rangeEditor by rememberSaveable { mutableStateOf(false) }
+    var fromText by rememberSaveable { mutableStateOf(LocalDate.now().minusDays(6).toString()) }
+    var throughText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var appliedEnd by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var showDailyList by rememberSaveable { mutableStateOf(false) }
+    var showCumulative by rememberSaveable { mutableStateOf(false) }
     var selectedText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val selected = LocalDate.parse(selectedText)
-    val end = LocalDate.now()
+    val end = if (custom) LocalDate.parse(appliedEnd) else LocalDate.now()
     val days = remember(state.entries, end, range) { chartDays(state.entries, end, range) }
     val entries = days.flatMap { it.entries }
     val day = days.firstOrNull { it.date == selected } ?: days.last()
-    LaunchedEffect(range) { if (selected !in days.map { it.date }) selectedText = end.toString() }
+    LaunchedEffect(range, end) { if (selected !in days.map { it.date }) selectedText = end.toString() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Your nutrition patterns", style = MaterialTheme.typography.headlineSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(7, 14, 30).forEach { count -> FilterChip(range == count, { range = count }, label = { Text("$count days") }) }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(7, 14, 30).forEach { count -> FilterChip(!custom && range == count, { range = count; custom = false }, label = { Text("$count days") }) }
         }
-        ChartCard("Last $range days") {
+        TextButton(onClick = { rangeEditor = !rangeEditor }) { Text(if (rangeEditor) "Hide date range" else "Custom date range") }
+        if (rangeEditor) ChartCard("Choose up to 366 days") {
+            OutlinedTextField(fromText, { fromText = it }, Modifier.fillMaxWidth(), label = { Text("From (YYYY-MM-DD)") }, singleLine = true)
+            OutlinedTextField(throughText, { throughText = it }, Modifier.fillMaxWidth(), label = { Text("Through (YYYY-MM-DD)") }, singleLine = true)
+            val count = trendRangeCount(fromText, throughText)
+            if (count == null) Text("Enter valid dates in order, covering at most 366 days.", color = MaterialTheme.colorScheme.error)
+            Button(enabled = count != null, onClick = { range = count!!; appliedEnd = throughText; custom = true; rangeEditor = false }) { Text("Apply date range") }
+        }
+        ChartCard(if (custom) "${days.first().date} to $end ($range days)" else "Last $range days") {
             Text("${entries.calories()} kcal recorded · ${entries.size} foods")
             Text("${days.count { it.logged }} of $range days have entries")
             Text(days.loggedDayAverage()?.let { "$it kcal average per logged day" } ?: "Log a meal to start your charts.")
             Text("Days with entries may still be incomplete. Missing days are excluded from the average.", style = MaterialTheme.typography.bodySmall)
         }
-        DailyBars(days, state.profile?.takeIf { it.trackCalories && it.calories > 0 }?.calories, day.date) { selectedText = it.toString() }
+        TextButton(onClick = { showDailyList = !showDailyList }) {
+            Text(if (showDailyList) "Show daily chart" else "Show daily list")
+        }
+        if (showDailyList) DailyNutritionList(days, openDay)
+        else DailyBars(days, state.profile?.takeIf { it.trackCalories && it.calories > 0 }?.calories, day.date) { selectedText = it.toString() }
         ChartCard(day.date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))) {
             Text(if (day.logged) "${day.calories} kcal · ${day.entries.size} foods recorded" else "No entries on this day")
             Button(onClick = { openDay(day.date) }) { Text("Open this day's journal") }
         }
-        CumulativeLine(days)
+        TextButton(onClick = { showCumulative = !showCumulative }) {
+            Text(if (showCumulative) "Hide cumulative chart" else "Show cumulative chart")
+        }
+        if (showCumulative) CumulativeLine(days)
         SliceChart("Calories by meal", entries.mealSlices(), "Share of recorded food calories across this $range-day range.")
         MacroBreakdown(entries, null)
         Text("Charts use your Nouri journal. Health Connect nutrition is kept separate to avoid double counting.", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+internal fun DailyNutritionList(days: List<ChartDay>, openDay: (LocalDate) -> Unit) {
+    var visibleCount by rememberSaveable(days.firstOrNull()?.date.toString(), days.lastOrNull()?.date.toString()) { mutableIntStateOf(30) }
+    ChartCard("Daily nutrition list") {
+        Text("Recorded amounts only. Days with entries may be incomplete. No entry does not mean zero intake.",
+            style = MaterialTheme.typography.bodySmall)
+        days.asReversed().take(visibleCount).forEach { day ->
+            OutlinedButton(onClick = { openDay(day.date) }, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(day.date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")))
+                    if (day.logged) {
+                        val totals = day.entries.nutritionTotals()
+                        Text("${totals.calories} kcal · ${day.entries.size} foods recorded")
+                        Text("Protein ${totals.protein.roundToInt()} g · Carbs ${totals.carbs.roundToInt()} g · Fat ${totals.fat.roundToInt()} g")
+                    } else Text("No entry")
+                    Text("Open journal", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        if (days.size > visibleCount) TextButton(onClick = { visibleCount += 30 }) { Text("Show next 30 days") }
     }
 }
 

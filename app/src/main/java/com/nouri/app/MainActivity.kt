@@ -1,8 +1,10 @@
-﻿package com.nouri.app
+package com.nouri.app
+import androidx.core.content.edit
 
 import android.os.Bundle
 import android.app.DatePickerDialog
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -72,6 +74,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val date = LocalDate.parse(dateText)
     var adding by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var captureMode by rememberSaveable { mutableStateOf<String?>(if (openReply) "photo" else null) }
     var requestedMode by rememberSaveable { mutableStateOf<String?>(null) }
     var discardOnly by rememberSaveable { mutableStateOf(false) }
@@ -92,7 +95,18 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     }
     var editing by remember { mutableStateOf<Entry?>(null) }
     var copyingMeal by remember { mutableStateOf<List<Entry>?>(null) }
+    BackHandler(enabled = searching && tab == 0 && !adding && editing == null && captureMode == null) { searching = false }
     val snackbars = remember { SnackbarHostState() }
+    var pendingUndo by remember { mutableStateOf<DeletedEntryUndo?>(null) }
+    LaunchedEffect(pendingUndo) {
+        val ticket = pendingUndo ?: return@LaunchedEffect
+        snackbars.currentSnackbarData?.dismiss()
+        if (snackbars.showSnackbar("Journal entry deleted", actionLabel = "Undo", withDismissAction = true,
+                duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+            vm.undoDeletion(ticket) { dateText = ticket.entry.date }
+        }
+        pendingUndo = null
+    }
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) { notice?.let { snackbars.showSnackbar(it); notice = null } }
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF8DD5BE)) else lightColorScheme(primary = Teal, background = Canvas, surface = Color.White)) {
@@ -108,7 +122,8 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                     Title("Restore your journal")
                     BackupPanel(vm, canExport = false)
                     TextButton(onClick = { recovery = false }) { Text("Back to setup") }
-                } else ProfileForm(null, restore = { recovery = true }, save = vm::saveProfile)
+                } else ProfileForm(null, restore = { recovery = true }, writeError = error,
+                    persist = { profile, done -> vm.error.value = null; vm.saveProfileConfirmed(profile, done) })
                 else -> Scaffold(
                     snackbarHost = { SnackbarHost(snackbars) },
                     containerColor = MaterialTheme.colorScheme.background,
@@ -126,14 +141,18 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                 ) { padding ->
                     Column(Modifier.padding(padding)) {
                         when (tab) {
-                            0 -> Today(state, date, { dateText = it.toString() }, { editing = it }, draft = captureDraft,
+                            0 -> if (searching) Column {
+                                TextButton(onClick = { searching = false }) { Text("Back to journal") }
+                                JournalSearchScreen(state.entries) { editing = it }
+                            } else Today(state, date, { dateText = it.toString() }, { editing = it }, draft = captureDraft,
                                 resume = { captureMode = captureDraft?.mode }, discard = { discardOnly = true }, draftError = draftError,
+                                search = { searching = true },
                                 copyMeal = { vm.error.value = null; copyingMeal = it })
                             1 -> Trends(state) { dateText = it.toString(); tab = 0 }
                             2 -> HealthScreen()
                             else -> ProfileScreen(state.profile!!, vm, appearance) {
                                 appearance = it
-                                settings.edit().putString("theme", it).apply()
+                                settings.edit { putString("theme", it) }
                             }
                         }
                     }
@@ -157,6 +176,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
             }
             if (adding) ModalBottomSheet(onDismissRequest = { adding = false }) {
                 FoodPicker(state.foods, date, addFood = { food, done -> vm.error.value = null; vm.addFoodConfirmed(food, done) }, entries = state.entries,
+                    logBatch = { entries, token, done -> vm.error.value = null; vm.copyMeal(entries, token) { done(); adding = false } },
                     updateFood = { food, done -> vm.error.value = null; vm.updateFoodConfirmed(food, done) },
                     deleteFood = { food, done -> vm.error.value = null; vm.deleteFoodConfirmed(food, done) },
                     writeError = error, onCapture = { mode -> adding = false; requestCapture(mode) }) { entry, token, done ->
@@ -191,7 +211,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                 ModalBottomSheet(onDismissRequest = { editing = null }) {
                     EntryEditor(entry,
                         save = { vm.error.value = null; vm.saveEntryConfirmed(it) { editing = null } },
-                        delete = { vm.deleteEntry(entry); editing = null },
+                        delete = { vm.error.value = null; vm.deleteEntryWithUndo(entry) { ticket -> editing = null; pendingUndo = ticket } },
                         saveFood = { current, done -> vm.error.value = null; vm.saveToLibrary(current) { added ->
                             done()
                             notice = if (added) "Saved to your food library" else "This food is already in your library"
@@ -238,7 +258,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
 
 @Composable private fun Today(state: AppState, date: LocalDate, changeDate: (LocalDate) -> Unit, edit: (Entry) -> Unit,
     draft: CaptureDraft? = null, resume: () -> Unit = {}, discard: () -> Unit = {}, draftError: String? = null,
-    copyMeal: (List<Entry>) -> Unit = {}) {
+    copyMeal: (List<Entry>) -> Unit = {}, search: () -> Unit = {}) {
     val p = state.profile!!
     val entries = state.entries.filter { it.date == date.toString() }
     val context = LocalContext.current
@@ -263,6 +283,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                 date.year, date.monthValue - 1, date.dayOfMonth).apply { show() }
         }) { Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp)); Text("Jump to date") }
         if (date != LocalDate.now()) TextButton(onClick = { changeDate(LocalDate.now()) }) { Text("Back to today") }
+        TextButton(onClick = search) { Text("Search journal") }
         Panel {
             Text("Welcome, ${p.name}")
             if (p.trackCalories && p.calories > 0) CalorieRing(entries.calories(), p.calories)
@@ -297,7 +318,10 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     }
 }
 
-@Composable internal fun ProfileForm(existing: Profile?, restore: (() -> Unit)? = null, save: (Profile) -> Unit) {
+@Composable internal fun ProfileForm(existing: Profile?, restore: (() -> Unit)? = null,
+    writeError: String? = null, persist: ((Profile, () -> Unit) -> Unit)? = null, save: (Profile) -> Unit = {}) {
+    var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(writeError) { if (writeError != null) saving = false }
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
     var age by rememberSaveable { mutableStateOf(existing?.age?.toString() ?: "") }
     var height by rememberSaveable { mutableStateOf(existing?.heightCm?.toString() ?: "") }
@@ -343,14 +367,16 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
         }
         Text("Nouri is for general awareness, not medical advice. This version is designed for adults. Consult a qualified professional for nutrition guidance.")
         if (!valid) Text("Enter a name and valid measurements within the ranges shown.", style = MaterialTheme.typography.bodySmall)
-        Button(enabled = valid, onClick = {
-            save(Profile(name = name.trim(), age = age.toInt(), heightCm = height.toDouble(), weightKg = weight.toDouble(),
+        Button(enabled = valid && !saving, onClick = {
+            val profile = Profile(name = name.trim(), age = age.toInt(), heightCm = height.toDouble(), weightKg = weight.toDouble(),
                 activity = activity, goal = goal, preferences = preferences.trim(), trackCalories = track,
                 calories = if (track) calories.toInt() else existing?.calories ?: 2000,
                 protein = if (track) protein.toInt() else existing?.protein ?: 100,
                 carbs = if (track) carbs.toInt() else existing?.carbs ?: 230,
-                fat = if (track) fat.toInt() else existing?.fat ?: 67))
-        }, modifier = Modifier.fillMaxWidth()) { Text(if (existing == null) "Start my journal" else "Save profile") }
+                fat = if (track) fat.toInt() else existing?.fat ?: 67)
+            saving = true
+            if (persist != null) persist(profile) { saving = false } else { save(profile); saving = false }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Saving…" else if (existing == null) "Start my journal" else "Save profile") }
     }
 }
 
@@ -360,7 +386,10 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     var help by rememberSaveable { mutableStateOf(false) }
     if (edit) Column {
         TextButton(onClick = { edit = false }) { Text("Back") }
-        ProfileForm(profile) { vm.saveProfile(it); edit = false }
+        val error by vm.error.collectAsStateWithLifecycle()
+        ProfileForm(profile, writeError = error, persist = { changed, done ->
+            vm.error.value = null; vm.saveProfileConfirmed(changed) { done(); edit = false }
+        })
     } else Page {
         Title(profile.name)
         Text(profile.goal)
@@ -389,13 +418,17 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
 
 @Composable private fun FoodPicker(foods: List<Food>, date: LocalDate, addFood: (Food, () -> Unit) -> Unit,
     entries: List<Entry>, updateFood: (Food, () -> Unit) -> Unit, deleteFood: (Food, () -> Unit) -> Unit, writeError: String?,
+    logBatch: (List<Entry>, String, () -> Unit) -> Unit,
     onCapture: (String) -> Unit, log: (Entry, String, () -> Unit) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
+    var batch by rememberSaveable { mutableStateOf(false) }
+    var resultLimit by rememberSaveable { mutableIntStateOf(50) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Food?>(null) }
     var servings by rememberSaveable { mutableStateOf("1") }
     var meal by rememberSaveable { mutableStateOf("Snack") }
     var filter by rememberSaveable { mutableStateOf("All foods") }
+    LaunchedEffect(query, filter) { resultLimit = 50 }
     var editingFood by remember { mutableStateOf<Food?>(null) }
     var deletingFood by remember { mutableStateOf<Food?>(null) }
     val submissionId = rememberSaveable { java.util.UUID.randomUUID().toString() }
@@ -407,6 +440,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
         Text("For ${date.format(DateTimeFormatter.ofPattern("MMM d"))}")
         Button(onClick = { onCapture("photo") }, modifier = Modifier.fillMaxWidth()) { Text("Take or choose a meal photo · AI") }
         OutlinedButton(onClick = { onCapture("barcode") }, modifier = Modifier.fillMaxWidth()) { Text("Scan a product barcode") }
+        if (foods.isNotEmpty()) OutlinedButton(onClick = { batch = true }) { Text("Log several library foods") }
         if (creating || editingFood != null) {
             key(editingFood?.id) { FoodForm(existing = editingFood, writeError = writeError) { changed, done ->
                 val finished = { done(); creating = false; editingFood = null; quantityUnit = "servings"; servings = "1"; selected = null }
@@ -422,13 +456,14 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                 foods.firstOrNull { it.copy(id = 0, favorite = false) == f } ?: f
             }.distinctBy { it.copy(id = 0, favorite = false) }.take(20)
             val results = (when (filter) { "Favorites" -> foods.filter { it.favorite }; "Recent" -> recent; else -> foods })
-                .filter { it.name.contains(query.trim(), ignoreCase = true) }
+                .filter { it.name.contains(query.trim(), ignoreCase = true) || it.source.contains(query.trim(), ignoreCase = true) }
             if (results.isEmpty()) Text(if (foods.isEmpty()) "Your food library is empty. Create a food using a package label to get started." else "No matching foods. Try another name or create one.")
-            results.forEach { food ->
+            results.take(resultLimit).forEach { food ->
                 OutlinedButton(onClick = { selected = food; quantityUnit = "servings"; servings = "1" }, modifier = Modifier.fillMaxWidth()) {
                     Text("${if (selected == food) "✓ " else ""}${if (food.favorite) "★ " else ""}${food.name} · ${food.serving}")
                 }
             }
+            if (results.size > resultLimit) TextButton(onClick = { resultLimit += 50 }) { Text("Show next 50 foods") }
             selected?.let { food ->
                 Text("${food.name} · ${food.calories} kcal per ${food.serving}")
                 Text("Source: ${food.source}", style = MaterialTheme.typography.bodySmall)
@@ -453,6 +488,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
         }
         Spacer(Modifier.height(24.dp))
     }
+    if (batch) LibraryBatchDialog(foods, date, writeError, { batch = false }, logBatch)
     deletingFood?.let { food -> AlertDialog(onDismissRequest = { deletingFood = null }, title = { Text("Delete library food?") },
         text = { Text("Remove ${food.name} from your library? Previously logged meals keep their original nutrition and source.") },
         confirmButton = { TextButton(onClick = { deleteFood(food) { selected = null; deletingFood = null } }) { Text("Delete from library") } },
@@ -482,6 +518,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     Field("Protein per serving (g, 0–1000)", protein, true) { protein = it }
     Field("Carbs per serving (g, 0–2000)", carbs, true) { carbs = it }
     Field("Fat per serving (g, 0–1000)", fat, true) { fat = it }
+    nutritionReviewNote(calories, protein, carbs, fat)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     Field("Source (e.g. package label / brand)", source) { source = it }
     val valid = name.isNotBlank() && serving.isNotBlank() && source.isNotBlank() && calories.toIntOrNull() in 0..10000 &&
         validNumber(protein, 0.0, 1000.0) && validNumber(carbs, 0.0, 2000.0) && validNumber(fat, 0.0, 1000.0) &&
@@ -516,6 +553,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
         Title(entry.name)
         Text("Logged on ${LocalDate.parse(entry.date).format(DateTimeFormatter.ofPattern("MMM d, yyyy"))}")
         Text("One serving: ${entry.serving}")
+        Text("Source: ${entry.source}", style = MaterialTheme.typography.bodySmall)
         if (entry.basisQuantity != null) Text("Reference: ${entry.basisQuantity} ${entry.basisUnit} per serving")
         Field("Servings (0.000001–10000)", servings, true) { servings = it }
         Choices("Meal", meal, listOf("Breakfast", "Lunch", "Dinner", "Snack")) { meal = it }
@@ -542,11 +580,11 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
         Text("Copies the servings and meal type shown above. Your original entry stays on its original date.")
         OutlinedButton(enabled = valid && targetDate != null && !copying, onClick = { copying = true; repeat(current(), targetDate!!) }) { Text(if (copying) "Copying…" else "Copy food to selected date") }
         HorizontalDivider()
-        OutlinedButton(onClick = { confirmDelete = true }) { Text("Delete entry") }
+        OutlinedButton(enabled = !saving, onClick = { confirmDelete = true }) { Text("Delete entry") }
         Spacer(Modifier.height(24.dp))
     }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this food?") }, text = { Text("Remove ${entry.name} from ${entry.date}? Your food library stays unchanged.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; delete() }) { Text("Delete food") } },
+        confirmButton = { TextButton(enabled = !saving, onClick = { confirmDelete = false; saving = true; delete() }) { Text("Delete food") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep food") } })
 }

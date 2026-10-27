@@ -1,4 +1,5 @@
 package com.nouri.app
+import androidx.core.content.edit
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -47,7 +48,7 @@ internal fun CalorieCalculator(age: Int?, height: Double?, weight: Double?, acti
     Text("BMI alone does not set calorie needs. This adult estimate uses age, height, weight and activity. Light ≈ light exercise 1–3 days/week; Moderate ≈ 3–5; Active ≈ 6–7.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Range", "Female", "Male").forEach { value ->
-            FilterChip(equation == value, { equation = value; if (persistEquation) settings.edit().putString("equation", value).apply() }, label = { Text(value) })
+            FilterChip(equation == value, { equation = value; if (persistEquation) settings.edit { putString("equation", value) } }, label = { Text(value) })
         }
     }
     Text("Choose the sex-specific equation, or Range to see both estimates.")
