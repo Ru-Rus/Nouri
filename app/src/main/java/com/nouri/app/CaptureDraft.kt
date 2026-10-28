@@ -11,8 +11,17 @@ import java.util.UUID
 data class ReviewDraft(val name: String, val serving: String, val calories: String,
     val protein: String, val carbs: String, val fat: String, val source: String,
     val notes: String = "", val amount: String = "1", val basisQuantity: String? = null,
-    val basisUnit: String? = null, val quantityUnit: String = "servings") {
-    fun factor(): Double? = portionFactor(amount, quantityUnit, basisQuantity?.toDoubleOrNull(), basisUnit)
+    val basisUnit: String? = null, val quantityUnit: String = "servings",
+    val estimatedCount: String = "", val eatenCount: String = "") {
+    fun factor(): Double? {
+        val portion = portionFactor(amount, quantityUnit, basisQuantity?.toDoubleOrNull(), basisUnit) ?: return null
+        val correction = if (estimatedCount.isBlank() && eatenCount.isBlank()) 1.0 else {
+            val estimated = estimatedCount.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: return null
+            val eaten = eatenCount.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 } ?: return null
+            eaten / estimated
+        }
+        return (portion * correction).takeIf { it.isFinite() && it in .000001..10000.0 }
+    }
     fun baseFood(): Food? = if (name.isNotBlank() && serving.isNotBlank() && calories.toIntOrNull() in 0..10000 &&
         validNumber(protein, 0.0, 1000.0) && validNumber(carbs, 0.0, 2000.0) && validNumber(fat, 0.0, 1000.0) && factor() != null &&
         (basisQuantity == null || basisQuantity.toDoubleOrNull() != null) && validBasis(basisQuantity?.toDoubleOrNull(), basisUnit))
@@ -49,7 +58,8 @@ internal fun encodeDraft(d: CaptureDraft): String = JSONObject().put("version", 
     .put("excluded", JSONArray(d.excluded.sorted())).put("review", d.review?.let { rows -> JSONArray().apply {
         rows.forEach { r -> put(JSONObject().put("name", r.name).put("serving", r.serving).put("calories", r.calories)
             .put("protein", r.protein).put("carbs", r.carbs).put("fat", r.fat).put("source", r.source).put("notes", r.notes).put("amount", r.amount)
-            .put("basisQuantity", r.basisQuantity ?: JSONObject.NULL).put("basisUnit", r.basisUnit ?: JSONObject.NULL).put("quantityUnit", r.quantityUnit)) }
+            .put("basisQuantity", r.basisQuantity ?: JSONObject.NULL).put("basisUnit", r.basisUnit ?: JSONObject.NULL).put("quantityUnit", r.quantityUnit)
+            .put("estimatedCount", r.estimatedCount).put("eatenCount", r.eatenCount)) }
     } } ?: JSONObject.NULL).toString()
 
 internal fun decodeDraft(text: String): CaptureDraft {
@@ -65,7 +75,8 @@ internal fun decodeDraft(text: String): CaptureDraft {
             ReviewDraft(r.getString("name"), r.getString("serving"), r.getString("calories"), r.getString("protein"),
                 r.getString("carbs"), r.getString("fat"), r.getString("source"), r.getString("notes"), r.getString("amount"),
                 if (r.isNull("basisQuantity")) null else r.getString("basisQuantity"),
-                if (r.isNull("basisUnit")) null else r.getString("basisUnit"), r.optString("quantityUnit", "servings"))
+                if (r.isNull("basisUnit")) null else r.getString("basisUnit"), r.optString("quantityUnit", "servings"),
+                r.optString("estimatedCount", ""), r.optString("eatenCount", ""))
         } }
     }
     val excluded = o.getJSONArray("excluded").let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }

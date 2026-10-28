@@ -233,6 +233,7 @@ internal fun Trends(state: AppState, openDay: (LocalDate) -> Unit) {
         TextButton(onClick = { showDailyList = !showDailyList }) {
             Text(if (showDailyList) "Show daily chart" else "Show daily list")
         }
+        TrendExportPanel(days)
         if (showDailyList) DailyNutritionList(days, openDay)
         else DailyBars(days, state.profile?.takeIf { it.trackCalories && it.calories > 0 }?.calories, day.date) { selectedText = it.toString() }
         ChartCard(day.date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))) {

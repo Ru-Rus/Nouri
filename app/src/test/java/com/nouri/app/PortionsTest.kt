@@ -4,6 +4,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PortionsTest {
+    @Test fun switchingUnitsPreservesFractionalAmountsAcrossRepeatedEdits() {
+        var amount = ".3"
+        repeat(20) {
+            amount = convertedPortionAmount(amount, "servings", "g", 100.0, "g")!!
+            assertEquals(30.0, amount.toDouble(), .000001)
+            amount = convertedPortionAmount(amount, "g", "servings", 100.0, "g")!!
+            assertEquals(.3, amount.toDouble(), .000001)
+        }
+        assertEquals("250.0", convertedPortionAmount("2.5", "servings", "ml", 100.0, "ml"))
+        assertEquals("2.5", convertedPortionAmount("250", "ml", "servings", 100.0, "ml"))
+    }
+    @Test fun invalidOrUnknownUnitSwitchNeverReinterpretsInput() {
+        for (input in listOf("unfinished", "", "0", "NaN", "Infinity", "-1")) {
+            assertNull(convertedPortionAmount(input, "servings", "g", 100.0, "g"))
+        }
+        assertNull(convertedPortionAmount("1", "servings", "g", null, null))
+        assertNull(convertedPortionAmount("1", "g", "ml", 100.0, "g"))
+        assertNull(convertedPortionAmount("1", "servings", "cups", 100.0, "cups"))
+    }
+    @Test fun unitConversionDoesNotApplyAiCountCorrectionTwice() {
+        val row = ReviewDraft("Hotdogs", "3 hotdogs (150 g)", "450", "18", "6", "39", "AI chat estimate",
+            estimatedCount = "3", eatenCount = "4", basisQuantity = "150", basisUnit = "g")
+        val grams = convertedPortionAmount(row.amount, row.quantityUnit, "g", 150.0, "g")!!
+        val changed = row.copy(amount = grams, quantityUnit = "g")
+        assertEquals(600, changed.food()!!.calories)
+        assertEquals(row.factor()!!, changed.factor()!!, .000001)
+        assertNull(changed.copy(amount = "unfinished").factor())
+    }
     @Test fun convertsOnlyMatchingKnownUnits() {
         assertEquals(.3, portionFactor("30", "g", 100.0, "g")!!, .000001)
         assertEquals(2.5, portionFactor("250", "ml", 100.0, "ml")!!, .000001)

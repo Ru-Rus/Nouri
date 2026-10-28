@@ -474,9 +474,14 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                 }
                 if (food.basisQuantity != null && food.basisUnit != null) {
                     Text("Nutrition reference: ${food.basisQuantity} ${food.basisUnit} per described serving")
-                    Choices("Enter amount as", quantityUnit, listOf("servings", food.basisUnit)) { quantityUnit = it; servings = if (it == "servings") "1" else food.basisQuantity.toString() }
+                    Choices("Enter amount as", quantityUnit, listOf("servings", food.basisUnit)) { unit ->
+                        convertedPortionAmount(servings, quantityUnit, unit, food.basisQuantity, food.basisUnit)?.let {
+                            servings = it; quantityUnit = unit
+                        }
+                    }
                 }
                 Field("Amount ($quantityUnit)", servings, true) { servings = it }
+                Text("Unit switches preserve your amount. Correct an invalid amount before switching units.", style = MaterialTheme.typography.bodySmall)
                 Choices("Meal", meal, listOf("Breakfast", "Lunch", "Dinner", "Snack")) { meal = it }
                 val factor = portionFactor(servings, quantityUnit, food.basisQuantity, food.basisUnit)
                 factor?.let { Text("${it} servings · ${(food.calories * it).roundToInt()} kcal") }

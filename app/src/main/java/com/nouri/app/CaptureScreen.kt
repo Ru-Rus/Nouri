@@ -171,6 +171,13 @@ fun CaptureScreen(vm: NouriViewModel, close: () -> Unit) {
             }
             field("Food name", r.name) { update(r.copy(name = it)) }
             field("Described portion", r.serving) { update(r.copy(serving = it)) }
+            if (r.source.startsWith("AI chat estimate")) {
+                Text("Correct a food count", style = MaterialTheme.typography.titleSmall)
+                Text("For an estimate of 3 hotdogs when you ate 4, enter 3 and 4 below. Nutrition scales by 4/3. Keep the original described portion as the nutrition reference. Leave both blank for no correction.")
+                field("Count in AI estimate", r.estimatedCount, true) { update(r.copy(estimatedCount = it)) }
+                field("Count actually eaten", r.eatenCount, true) { update(r.copy(eatenCount = it)) }
+                Text("Use similar-size pieces of this food. Amount and overall multipliers also apply.")
+            }
             field("Calories for that portion", r.calories, true) { update(r.copy(calories = it)) }
             field("Protein (g)", r.protein, true) { update(r.copy(protein = it)) }
             field("Carbs (g)", r.carbs, true) { update(r.copy(carbs = it)) }
@@ -184,7 +191,7 @@ fun CaptureScreen(vm: NouriViewModel, close: () -> Unit) {
                         update(r.copy(basisUnit = unit.takeIf { it != "Described serving only" },
                             basisQuantity = if (unit == "Described serving only") null else r.basisQuantity ?: if (r.source.startsWith("Open Food Facts")) "100" else "",
                             serving = if (r.source.startsWith("Open Food Facts") && r.serving == "100 g / 100 ml (check label)" && unit != "Described serving only") "100 $unit" else r.serving,
-                            quantityUnit = "servings", amount = r.factor()?.toString() ?: r.amount)); basisMenu = false
+                            quantityUnit = "servings", amount = portionFactor(r.amount, r.quantityUnit, r.basisQuantity?.toDoubleOrNull(), r.basisUnit)?.toString() ?: r.amount)); basisMenu = false
                     }) }
                 }
             }
@@ -197,15 +204,17 @@ fun CaptureScreen(vm: NouriViewModel, close: () -> Unit) {
                 OutlinedButton(enabled = !saving, onClick = { unitMenu = true }) { Text("Enter amount as: ${r.quantityUnit}") }
                 DropdownMenu(unitMenu, { unitMenu = false }) {
                     (listOf("servings") + listOfNotNull(r.basisUnit)).forEach { unit -> DropdownMenuItem(text = { Text(unit) }, onClick = {
-                        val factor = r.factor()
-                        update(r.copy(quantityUnit = unit, amount = if (unit == "servings") factor?.toString() ?: r.amount
-                            else factor?.let { f -> r.basisQuantity?.toDoubleOrNull()?.times(f)?.toString() } ?: r.amount)); unitMenu = false
+                        convertedPortionAmount(r.amount, r.quantityUnit, unit, r.basisQuantity?.toDoubleOrNull(), r.basisUnit)?.let { amount ->
+                            update(r.copy(quantityUnit = unit, amount = amount))
+                        }
+                        unitMenu = false
                     }) }
                 }
             }
             field("Amount (${r.quantityUnit})", r.amount, true) { update(r.copy(amount = it)) }
             Text("In servings, 0.5 means half the described portion. Editing its description does not recalculate nutrition.")
             Text("Source: ${r.source}", style = MaterialTheme.typography.bodySmall)
+            r.food()?.let { Text("Adjusted food: ${it.calories} kcal; ${it.protein} g protein; ${it.carbs} g carbs; ${it.fat} g fat") }
             if (r.food() == null) Text("Correct blank or invalid values before confirming.", color = MaterialTheme.colorScheme.error)
         }
     }

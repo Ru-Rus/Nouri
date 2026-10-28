@@ -75,14 +75,17 @@ internal fun LibraryBatchDialog(foods: List<Food>, destination: LocalDate, error
                                     Text("Reference: ${food.basisQuantity} ${food.basisUnit}")
                                     SearchChoice("Amount unit", units[index], listOf("servings", food.basisUnit)) { unit ->
                                         if (!saving) {
-                                            units = units.toMutableList().also { it[index] = unit }
-                                            amounts = amounts.toMutableList().also { it[index] = if (unit == "servings") "1" else food.basisQuantity.toString() }
+                                            convertedPortionAmount(amounts[index], units[index], unit, food.basisQuantity, food.basisUnit)?.let { converted ->
+                                                units = units.toMutableList().also { it[index] = unit }
+                                                amounts = amounts.toMutableList().also { it[index] = converted }
+                                            }
                                         }
                                     }
                                 }
                                 OutlinedTextField(amounts[index], { value -> amounts = amounts.toMutableList().also { it[index] = value } },
                                     Modifier.fillMaxWidth(), enabled = !saving, label = { Text("Amount (${units[index]})") }, singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                                Text("Unit switches preserve the amount; correct invalid input before switching.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }

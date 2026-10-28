@@ -12,6 +12,7 @@ val mealChatPrompt = """
     Return ONLY a JSON object in this exact format, without markdown or commentary:
     {"items":[{"name":"food name","serving":"entire visible portion, e.g. 1 cup (about 160 g)","calories":200,"protein":4,"carbs":40,"fat":2,"notes":"uncertainties"}],"notes":"overall uncertainties"}
     Replace the example with estimates from the actual photo; do not copy the example values.
+    Count repeated pieces carefully, including partially obscured pieces. State the piece count in serving and count uncertainty in notes. Do not claim an exact count when unclear.
     Use one item per distinct food; do not count a dish and its components twice.
     All nutrition numbers are for the ENTIRE described portion, NOT per 100 g unless that is the actual portion. Protein, carbs and fat are in grams. Use JSON numbers, never strings or units in numeric fields.
     Include estimated portion weight when possible. Mention uncertainty about portions, oils, sauces and hidden ingredients. These are rough estimates, not medical advice or precise measurements.

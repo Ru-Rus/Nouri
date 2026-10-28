@@ -14,6 +14,32 @@ class OfflineLoggingUiTest {
     private val rice = Food(id = 1, name = "Rice", serving = "100 g", calories = 200,
         protein = 4.0, carbs = 40.0, fat = 2.0, source = "Package label")
 
+    @Test fun batchUnitSwitchPreservesAmountAndInvalidInputBeforeConfirmation() {
+        var saved: List<Entry>? = null
+        compose.setContent { MaterialTheme {
+            LibraryBatchDialog(listOf(rice.copy(basisQuantity = 100.0, basisUnit = "g")), date, null, {}) { entries, _, done ->
+                saved = entries; done()
+            }
+        } }
+        compose.onNodeWithText("Add: Rice · 100 g").performScrollTo().performClick()
+        compose.onNodeWithText("Review selected foods").performScrollTo().performClick()
+        compose.onNodeWithText("Amount (servings)").performScrollTo().performTextReplacement("0.5")
+        compose.onNodeWithText("Amount unit: servings").performScrollTo().performClick()
+        compose.onNodeWithText("g", substring = false).performClick()
+        compose.onNodeWithText("Amount (g)").performScrollTo().assertTextContains("50.0")
+        compose.onNodeWithText("Amount (g)").performTextReplacement("unfinished")
+        compose.onNodeWithText("Amount unit: g").performScrollTo().performClick()
+        compose.onNodeWithText("servings", substring = false).performClick()
+        compose.onNodeWithText("Amount (g)").performScrollTo().assertTextContains("unfinished")
+        compose.onNodeWithText("Confirm and log foods").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Amount (g)").performScrollTo().performTextReplacement("30")
+        compose.onNodeWithText("Amount unit: g").performScrollTo().performClick()
+        compose.onNodeWithText("servings", substring = false).performClick()
+        compose.onNodeWithText("Amount (servings)").performScrollTo().assertTextContains("0.3")
+        compose.onNodeWithText("Confirm and log foods").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(60, saved!!.calories()) }
+    }
+
     @Test fun libraryBatchRequiresReviewAndConfirmationBeforeSaving() {
         var saved: List<Entry>? = null
         var token: String? = null

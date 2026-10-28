@@ -16,6 +16,17 @@ import org.junit.Test
 
 class DraftReliabilityTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun correctingHotdogCountUpdatesNutritionWithoutLogging() {
+        val row = mutableStateOf(ReviewDraft("Hotdogs", "3 hotdogs", "450", "18", "6", "39", "AI chat estimate (ChatGPT)"))
+        compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) {
+            DraftReviewEditor(row.value, false) { row.value = it }
+        } } }
+        compose.onNodeWithText("Count in AI estimate").performScrollTo().performTextReplacement("3")
+        compose.runOnIdle { assertNull(row.value.food()) }
+        compose.onNodeWithText("Count actually eaten").performScrollTo().performTextReplacement("4")
+        compose.onNodeWithText("Adjusted food: 600 kcal", substring = true).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertEquals(600, row.value.food()!!.calories) }
+    }
     @Test fun atomicDraftPersistsUnfinishedEditsAndCanBeDiscarded() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "test-capture-draft.json"
