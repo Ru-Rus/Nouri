@@ -119,8 +119,255 @@ val migration2To3 = object : Migration(2, 3) {
     }
 }
 
-@Database(entities = [Profile::class, Food::class, Entry::class, CaptureSubmission::class], version = 3, exportSchema = true)
-abstract class NouriDatabase : RoomDatabase() { abstract fun dao(): NouriDao }
+val migration3To4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `stamps` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `artworkPath` TEXT DEFAULT NULL,
+                `artworkType` TEXT NOT NULL DEFAULT 'MONOGRAM',
+                `designStyle` TEXT NOT NULL DEFAULT 'POSTMARK',
+                `inkColor` INTEGER NOT NULL DEFAULT -14725416,
+                `notes` TEXT NOT NULL DEFAULT '',
+                `createdAt` INTEGER NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_stamps_name` ON `stamps` (`name`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `places` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `city` TEXT NOT NULL DEFAULT '',
+                `address` TEXT NOT NULL DEFAULT '',
+                `latitude` REAL DEFAULT NULL,
+                `longitude` REAL DEFAULT NULL,
+                `defaultStampId` INTEGER DEFAULT NULL,
+                `status` TEXT NOT NULL DEFAULT 'VISITED',
+                `mustOrderDish` TEXT NOT NULL DEFAULT '',
+                `wishlistNotes` TEXT NOT NULL DEFAULT '',
+                `notes` TEXT NOT NULL DEFAULT '',
+                `hereAgainSummary` TEXT DEFAULT NULL,
+                `createdAt` INTEGER NOT NULL,
+                FOREIGN KEY(`defaultStampId`) REFERENCES `stamps`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_places_name` ON `places` (`name`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_places_defaultStampId` ON `places` (`defaultStampId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_places_status` ON `places` (`status`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `moments` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `placeId` INTEGER DEFAULT NULL,
+                `stampId` INTEGER DEFAULT NULL,
+                `title` TEXT NOT NULL DEFAULT '',
+                `capturedAt` INTEGER NOT NULL,
+                `date` TEXT NOT NULL,
+                `mealType` TEXT NOT NULL DEFAULT 'Dinner',
+                `tablePhotoPath` TEXT DEFAULT NULL,
+                `note` TEXT NOT NULL DEFAULT '',
+                `currencyCode` TEXT NOT NULL DEFAULT '',
+                `landingAnimation` TEXT NOT NULL DEFAULT 'CLASSIC_SNAP',
+                `isHomeCooked` INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY(`placeId`) REFERENCES `places`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                FOREIGN KEY(`stampId`) REFERENCES `stamps`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_moments_date` ON `moments` (`date`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_moments_capturedAt` ON `moments` (`capturedAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_moments_placeId` ON `moments` (`placeId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_moments_stampId` ON `moments` (`stampId`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `dish_saves` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `momentId` INTEGER NOT NULL,
+                `cutoutPath` TEXT DEFAULT NULL,
+                `thumbnailPath` TEXT DEFAULT NULL,
+                `category` TEXT NOT NULL DEFAULT 'OTHER',
+                `name` TEXT NOT NULL DEFAULT '',
+                `aiSuggestedName` TEXT DEFAULT NULL,
+                `cuisine` TEXT NOT NULL DEFAULT '',
+                `rating` INTEGER NOT NULL DEFAULT 0,
+                `notes` TEXT NOT NULL DEFAULT '',
+                `priceMinorUnits` INTEGER DEFAULT NULL,
+                `currencyCode` TEXT DEFAULT NULL,
+                `favorite` INTEGER NOT NULL DEFAULT 0,
+                `tableX` REAL NOT NULL DEFAULT 0.5,
+                `tableY` REAL NOT NULL DEFAULT 0.5,
+                `tableScale` REAL NOT NULL DEFAULT 1.0,
+                `tableRotation` REAL NOT NULL DEFAULT 0.0,
+                `outlineStyle` TEXT NOT NULL DEFAULT 'LIFT',
+                `calories` INTEGER DEFAULT NULL,
+                `protein` REAL DEFAULT NULL,
+                `carbs` REAL DEFAULT NULL,
+                `fat` REAL DEFAULT NULL,
+                `legacyEntryId` INTEGER DEFAULT NULL,
+                `createdAt` INTEGER NOT NULL,
+                FOREIGN KEY(`momentId`) REFERENCES `moments`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`legacyEntryId`) REFERENCES `entries`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dish_saves_momentId` ON `dish_saves` (`momentId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dish_saves_name` ON `dish_saves` (`name`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dish_saves_category` ON `dish_saves` (`category`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dish_saves_favorite` ON `dish_saves` (`favorite`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dish_saves_legacyEntryId` ON `dish_saves` (`legacyEntryId`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `companions` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `initials` TEXT NOT NULL,
+                `avatarColor` INTEGER NOT NULL DEFAULT -14725416,
+                `avatarPath` TEXT DEFAULT NULL,
+                `notes` TEXT NOT NULL DEFAULT '',
+                `createdAt` INTEGER NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_companions_name` ON `companions` (`name`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `moment_companions` (
+                `momentId` INTEGER NOT NULL,
+                `companionId` INTEGER NOT NULL,
+                PRIMARY KEY(`momentId`, `companionId`),
+                FOREIGN KEY(`momentId`) REFERENCES `moments`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`companionId`) REFERENCES `companions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_moment_companions_companionId` ON `moment_companions` (`companionId`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `tags` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_name` ON `tags` (`name`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `dish_tags` (
+                `dishSaveId` INTEGER NOT NULL,
+                `tagId` INTEGER NOT NULL,
+                PRIMARY KEY(`dishSaveId`, `tagId`),
+                FOREIGN KEY(`dishSaveId`) REFERENCES `dish_saves`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`tagId`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dish_tags_tagId` ON `dish_tags` (`tagId`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `collections` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `type` TEXT NOT NULL DEFAULT 'MANUAL',
+                `smartPrompt` TEXT NOT NULL DEFAULT '',
+                `smartRuleJson` TEXT DEFAULT NULL,
+                `autoJoin` INTEGER NOT NULL DEFAULT 1,
+                `jarColor` INTEGER NOT NULL DEFAULT -14725416,
+                `sortOrder` INTEGER NOT NULL DEFAULT 0,
+                `createdAt` INTEGER NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_collections_sortOrder` ON `collections` (`sortOrder`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `collection_items` (
+                `collectionId` INTEGER NOT NULL,
+                `dishSaveId` INTEGER NOT NULL,
+                `addedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`collectionId`, `dishSaveId`),
+                FOREIGN KEY(`collectionId`) REFERENCES `collections`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`dishSaveId`) REFERENCES `dish_saves`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_collection_items_dishSaveId` ON `collection_items` (`dishSaveId`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `craving_wheels` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `dishIdsJson` TEXT NOT NULL DEFAULT '[]',
+                `sortOrder` INTEGER NOT NULL DEFAULT 0,
+                `createdAt` INTEGER NOT NULL
+            )
+        """.trimIndent())
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `studio_designs` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `momentId` INTEGER DEFAULT NULL,
+                `title` TEXT NOT NULL DEFAULT '',
+                `template` TEXT NOT NULL DEFAULT 'DEFAULT',
+                `aspectRatio` TEXT NOT NULL DEFAULT 'STORY',
+                `designJson` TEXT NOT NULL,
+                `previewPath` TEXT DEFAULT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                FOREIGN KEY(`momentId`) REFERENCES `moments`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_designs_momentId` ON `studio_designs` (`momentId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_studio_designs_updatedAt` ON `studio_designs` (`updatedAt`)")
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `moment_bills` (
+                `momentId` INTEGER NOT NULL,
+                `currencyCode` TEXT NOT NULL DEFAULT '',
+                `servicePercent` REAL NOT NULL DEFAULT 0.0,
+                `taxPercent` REAL NOT NULL DEFAULT 0.0,
+                `tipPercent` REAL NOT NULL DEFAULT 0.0,
+                `calculationOrder` TEXT NOT NULL DEFAULT 'SERVICE_THEN_TAX_THEN_TIP',
+                `notes` TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY(`momentId`),
+                FOREIGN KEY(`momentId`) REFERENCES `moments`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `dish_split_assignments` (
+                `dishSaveId` INTEGER NOT NULL,
+                `companionId` INTEGER NOT NULL,
+                `weight` REAL NOT NULL DEFAULT 1.0,
+                PRIMARY KEY(`dishSaveId`, `companionId`),
+                FOREIGN KEY(`dishSaveId`) REFERENCES `dish_saves`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`companionId`) REFERENCES `companions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dish_split_assignments_companionId` ON `dish_split_assignments` (`companionId`)")
+    }
+}
+
+@Database(
+    entities = [
+        Profile::class,
+        Food::class,
+        Entry::class,
+        CaptureSubmission::class,
+        StampEntity::class,
+        PlaceEntity::class,
+        MomentEntity::class,
+        DishSaveEntity::class,
+        CompanionEntity::class,
+        MomentCompanionCrossRef::class,
+        TagEntity::class,
+        DishTagCrossRef::class,
+        CollectionEntity::class,
+        CollectionItemCrossRef::class,
+        CravingWheelEntity::class,
+        StudioDesignEntity::class,
+        MomentBillEntity::class,
+        DishSplitAssignmentEntity::class
+    ],
+    version = 4,
+    exportSchema = true
+)
+abstract class NouriDatabase : RoomDatabase() {
+    abstract fun dao(): NouriDao
+    abstract fun diaryDao(): DiaryDao
+}
 
 data class AppState(val loading: Boolean = true, val profile: Profile? = null,
     val foods: List<Food> = emptyList(), val entries: List<Entry> = emptyList(), val failure: String? = null)
@@ -194,14 +441,30 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         if (!preserveReply) getApplication<Application>().getSharedPreferences("chat_draft", 0).edit { remove("reply") }
         onDone()
     }
+    val mediaVault = MediaVault(application)
     private val database = Room.databaseBuilder(application, NouriDatabase::class.java, "nouri.db")
-        .addMigrations(migration1To2, migration2To3).build()
+        .addMigrations(migration1To2, migration2To3, migration3To4).build()
     private val dao = database.dao()
+    internal val diaryDao = database.diaryDao()
     private val reload = MutableStateFlow(0)
     val state = reload.flatMapLatest {
         combine(dao.profile(), dao.foods(), dao.entries()) { p, f, e -> AppState(false, p, f, e) }
             .catch { emit(AppState(loading = false, failure = "Unable to open your journal. Please retry.")) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppState())
+    val moments = reload.flatMapLatest { diaryDao.momentsFull().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val places = reload.flatMapLatest { diaryDao.places().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val wishlistPlaces = reload.flatMapLatest { diaryDao.wishlistPlaces().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val stamps = reload.flatMapLatest { diaryDao.stamps().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val companions = reload.flatMapLatest { diaryDao.companions().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val collections = reload.flatMapLatest { diaryDao.collectionsWithDishes().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val dishNames = reload.flatMapLatest { diaryDao.distinctDishNames().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     fun retry() { reload.value += 1 }
     suspend fun exportJournal(): String = encodeBackup(dao.snapshot())
     suspend fun exportCsv(): String = journalCsv(dao.backupEntries())
@@ -288,7 +551,48 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         dao.saveEntry(entry.repeatedOn(date))
         onSaved()
     }
+    fun saveMomentWithDishes(
+        moment: MomentEntity,
+        dishes: List<DishSaveEntity>,
+        companionIds: List<Long> = emptyList(),
+        tagsByDishIndex: Map<Int, List<String>> = emptyMap(),
+        onSaved: (Long) -> Unit = {}
+    ) = write {
+        val id = diaryDao.saveMomentWithDishes(moment, dishes, companionIds, tagsByDishIndex)
+        onSaved(id)
+    }
+    fun savePlace(place: PlaceEntity, onSaved: (Long) -> Unit = {}) = write {
+        val id = diaryDao.insertPlace(place)
+        onSaved(id)
+    }
+    fun promoteWishlistPlace(placeId: Long, stampId: Long? = null, onDone: () -> Unit = {}) = write {
+        diaryDao.promoteWishlistPlace(placeId, stampId)
+        onDone()
+    }
+    fun saveStamp(stamp: StampEntity, onSaved: (Long) -> Unit = {}) = write {
+        val id = diaryDao.insertStamp(stamp)
+        onSaved(id)
+    }
+    fun bulkAssignStamp(momentIds: List<Long>, stampId: Long?, onDone: () -> Unit = {}) = write {
+        diaryDao.bulkAssignStamp(momentIds, stampId)
+        onDone()
+    }
+    fun saveCompanion(companion: CompanionEntity, onSaved: (Long) -> Unit = {}) = write {
+        val id = diaryDao.insertCompanion(companion)
+        onSaved(id)
+    }
+    fun saveSplitBill(bill: MomentBillEntity, assignments: List<DishSplitAssignmentEntity>, onSaved: () -> Unit = {}) = write {
+        diaryDao.saveSplitBill(bill, assignments)
+        onSaved()
+    }
+    fun pruneOrphanMedia() = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            val referenced = diaryDao.allReferencedMediaPaths()
+            mediaVault.pruneOrphans(referenced)
+        }
+    }
     fun erase() = write {
+        diaryDao.clearAllDiaryData()
         dao.erase()
         revision.incrementAndGet() // Old undo actions must never repopulate a deleted journal.
         getApplication<Application>().getSharedPreferences("capture_settings", 0).edit { clear() }
@@ -297,9 +601,12 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         getApplication<Application>().getSharedPreferences("backup_status", 0).edit { clear() }
         try {
             clearDraft()
-            withContext(Dispatchers.IO) { getApplication<Application>().cacheDir.resolve("meal_photos").listFiles()?.forEach {
-                check(!it.exists() || it.delete())
-            } }
+            withContext(Dispatchers.IO) {
+                check(mediaVault.eraseAll()) { "Private diary media could not be removed." }
+                getApplication<Application>().cacheDir.resolve("meal_photos").listFiles()?.forEach {
+                    check(!it.exists() || it.delete())
+                }
+            }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error.value = "Your journal was deleted, but some private photo/draft cleanup failed. Retry Delete all local data to finish cleanup." }
     }
