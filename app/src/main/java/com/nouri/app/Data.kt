@@ -585,6 +585,114 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         diaryDao.saveSplitBill(bill, assignments)
         onSaved()
     }
+    fun commitTableCapture(
+        tableBitmap: android.graphics.Bitmap?,
+        cutouts: List<DetectedCutout>,
+        meta: PhotoMeta,
+        existingPlaceId: Long?,
+        newPlaceName: String?,
+        mergeIntoMomentId: Long?,
+        landingAnimation: String,
+        isHomeCooked: Boolean,
+        note: String = "",
+        onCommitted: (Long) -> Unit
+    ) = write {
+        val activeCutouts = cutouts.filter { it.included }
+        require(activeCutouts.isNotEmpty()) { "Include at least one dish save." }
+
+        val (tablePath, dishMedia) = withContext(Dispatchers.IO) {
+            val savedTable = tableBitmap?.let { bmp ->
+                mediaVault.saveBitmap(MediaBucket.TABLES, bmp, lossless = false, quality = 84)
+            }
+            val savedDishes = activeCutouts.map { c ->
+                val cutoutPath = mediaVault.saveBitmap(MediaBucket.CUTOUTS, c.bitmap, lossless = true)
+                val thumbPath = mediaVault.saveBitmap(MediaBucket.THUMBS, c.thumbnail, lossless = true)
+                c to (cutoutPath to thumbPath)
+            }
+            savedTable to savedDishes
+        }
+
+        val resolvedPlaceId = when {
+            existingPlaceId != null -> {
+                val place = diaryDao.placeById(existingPlaceId)
+                if (place != null && place.status == PlaceStatus.WANT_TO_TRY) {
+                    diaryDao.promoteWishlistPlace(existingPlaceId, place.defaultStampId)
+                }
+                existingPlaceId
+            }
+            !newPlaceName.isNullOrBlank() -> {
+                diaryDao.insertPlace(
+                    PlaceEntity(
+                        name = newPlaceName.trim(),
+                        latitude = meta.latitude,
+                        longitude = meta.longitude,
+                        status = PlaceStatus.VISITED
+                    )
+                )
+            }
+            else -> null
+        }
+
+        val resolvedStampId = resolvedPlaceId?.let { diaryDao.placeById(it)?.defaultStampId }
+
+        val targetMomentId = if (mergeIntoMomentId != null) {
+            val existing = diaryDao.momentFullById(mergeIntoMomentId)?.moment
+            if (existing != null) {
+                val updated = existing.copy(
+                    placeId = existing.placeId ?: resolvedPlaceId,
+                    stampId = existing.stampId ?: resolvedStampId,
+                    tablePhotoPath = existing.tablePhotoPath ?: tablePath,
+                    note = if (note.isNotBlank() && existing.note.isBlank()) note.trim() else existing.note,
+                    landingAnimation = landingAnimation
+                )
+                diaryDao.updateMoment(updated)
+                existing.id
+            } else {
+                diaryDao.insertMoment(
+                    MomentEntity(
+                        placeId = resolvedPlaceId,
+                        stampId = resolvedStampId,
+                        capturedAt = meta.capturedAtMs,
+                        date = meta.date,
+                        mealType = meta.mealType,
+                        tablePhotoPath = tablePath,
+                        note = note.trim(),
+                        landingAnimation = landingAnimation,
+                        isHomeCooked = isHomeCooked
+                    )
+                )
+            }
+        } else {
+            diaryDao.insertMoment(
+                MomentEntity(
+                    placeId = resolvedPlaceId,
+                    stampId = resolvedStampId,
+                    capturedAt = meta.capturedAtMs,
+                    date = meta.date,
+                    mealType = meta.mealType,
+                    tablePhotoPath = tablePath,
+                    note = note.trim(),
+                    landingAnimation = landingAnimation,
+                    isHomeCooked = isHomeCooked
+                )
+            )
+        }
+
+        val entities = dishMedia.map { (cutout, paths) ->
+            DishSaveEntity(
+                momentId = targetMomentId,
+                cutoutPath = paths.first,
+                thumbnailPath = paths.second,
+                category = cutout.category,
+                name = cutout.name.trim(),
+                tableX = cutout.box.centerX.coerceIn(0.05f, 0.95f),
+                tableY = cutout.box.centerY.coerceIn(0.05f, 0.95f),
+                tableScale = cutout.box.width.coerceIn(0.45f, 1.35f)
+            )
+        }
+        diaryDao.insertDishes(entities)
+        onCommitted(targetMomentId)
+    }
     fun pruneOrphanMedia() = viewModelScope.launch(Dispatchers.IO) {
         runCatching {
             val referenced = diaryDao.allReferencedMediaPaths()
@@ -599,6 +707,7 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         getApplication<Application>().getSharedPreferences("chat_draft", 0).edit { clear() }
         getApplication<Application>().getSharedPreferences("energy_settings", 0).edit { clear() }
         getApplication<Application>().getSharedPreferences("backup_status", 0).edit { clear() }
+        getApplication<Application>().getSharedPreferences("diary_prefs", 0).edit { clear() }
         try {
             clearDraft()
             withContext(Dispatchers.IO) {
