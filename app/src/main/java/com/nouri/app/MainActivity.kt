@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +31,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.compose.AsyncImage
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -64,6 +67,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
         }
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    val moments by vm.moments.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val restoring by vm.restoring.collectAsStateWithLifecycle()
     val draftLoading by vm.draftLoading.collectAsStateWithLifecycle()
@@ -74,6 +78,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val date = LocalDate.parse(dateText)
     var adding by rememberSaveable { mutableStateOf(false) }
+    var snappingTable by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var captureMode by rememberSaveable { mutableStateOf<String?>(if (openReply) "photo" else null) }
     var requestedMode by rememberSaveable { mutableStateOf<String?>(null) }
@@ -127,7 +132,18 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                 else -> Scaffold(
                     snackbarHost = { SnackbarHost(snackbars) },
                     containerColor = MaterialTheme.colorScheme.background,
-                    topBar = { TopAppBar(title = { Text("Nouri", fontWeight = FontWeight.Bold) }) },
+                    topBar = {
+                        TopAppBar(
+                            title = { Text("Nouri", fontWeight = FontWeight.Bold) },
+                            actions = {
+                                TextButton(onClick = { snappingTable = true }) {
+                                    Icon(Icons.Default.PhotoCamera, contentDescription = "Snap table")
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Snap table")
+                                }
+                            }
+                        )
+                    },
                     bottomBar = {
                         NavigationBar {
                             listOf("Today", "Trends", "Health", "Profile").forEachIndexed { i, label ->
@@ -147,7 +163,10 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                             } else Today(state, date, { dateText = it.toString() }, { editing = it }, draft = captureDraft,
                                 resume = { captureMode = captureDraft?.mode }, discard = { discardOnly = true }, draftError = draftError,
                                 search = { searching = true },
-                                copyMeal = { vm.error.value = null; copyingMeal = it })
+                                copyMeal = { vm.error.value = null; copyingMeal = it },
+                                moments = moments,
+                                mediaVault = vm.mediaVault,
+                                onSnapTable = { snappingTable = true })
                             1 -> Trends(state) { dateText = it.toString(); tab = 0 }
                             2 -> HealthScreen()
                             else -> ProfileScreen(state.profile!!, vm, appearance) {
@@ -179,9 +198,23 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                     logBatch = { entries, token, done -> vm.error.value = null; vm.copyMeal(entries, token) { done(); adding = false } },
                     updateFood = { food, done -> vm.error.value = null; vm.updateFoodConfirmed(food, done) },
                     deleteFood = { food, done -> vm.error.value = null; vm.deleteFoodConfirmed(food, done) },
-                    writeError = error, onCapture = { mode -> adding = false; requestCapture(mode) }) { entry, token, done ->
+                    writeError = error, onCapture = { mode -> adding = false; requestCapture(mode) },
+                    onSnapTable = { adding = false; snappingTable = true }) { entry, token, done ->
                     vm.error.value = null
                     vm.logEntry(entry, token) { done(); adding = false }
+                }
+            }
+            if (snappingTable) {
+                Dialog(
+                    onDismissRequest = { snappingTable = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+                ) {
+                    TableCameraScreen(
+                        vm = vm,
+                        onClose = { snappingTable = false },
+                        onSwitchToBarcode = { requestCapture("barcode") },
+                        onSwitchToLibrary = { adding = true }
+                    )
                 }
             }
             captureMode?.let { mode ->
@@ -258,9 +291,11 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
 
 @Composable private fun Today(state: AppState, date: LocalDate, changeDate: (LocalDate) -> Unit, edit: (Entry) -> Unit,
     draft: CaptureDraft? = null, resume: () -> Unit = {}, discard: () -> Unit = {}, draftError: String? = null,
-    copyMeal: (List<Entry>) -> Unit = {}, search: () -> Unit = {}) {
+    copyMeal: (List<Entry>) -> Unit = {}, search: () -> Unit = {},
+    moments: List<MomentFull> = emptyList(), mediaVault: MediaVault? = null, onSnapTable: () -> Unit = {}) {
     val p = state.profile!!
     val entries = state.entries.filter { it.date == date.toString() }
+    val dayMoments = moments.filter { it.moment.date == date.toString() }
     val context = LocalContext.current
     var calendar by remember { mutableStateOf<DatePickerDialog?>(null) }
     DisposableEffect(Unit) { onDispose { calendar?.dismiss() } }
@@ -284,6 +319,33 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
         }) { Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp)); Text("Jump to date") }
         if (date != LocalDate.now()) TextButton(onClick = { changeDate(LocalDate.now()) }) { Text("Back to today") }
         TextButton(onClick = search) { Text("Search journal") }
+        if (dayMoments.isNotEmpty() && mediaVault != null) {
+            Panel {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Saved tables · ${dayMoments.sumOf { it.dishes.size }} saves", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onSnapTable) { Text("Snap more") }
+                }
+                dayMoments.forEach { m ->
+                    val placeTitle = m.place?.name ?: if (m.moment.isHomeCooked) "Home kitchen" else m.moment.mealType
+                    Text("$placeTitle · ${m.dishes.size} ${if (m.dishes.size == 1) "save" else "saves"}", style = MaterialTheme.typography.labelLarge)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(m.dishes, key = { it.dish.id }) { save ->
+                            val file = mediaVault.resolve(save.dish.thumbnailPath ?: save.dish.cutoutPath)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(86.dp)) {
+                                if (file != null && file.exists()) {
+                                    AsyncImage(
+                                        model = file,
+                                        contentDescription = save.dish.name.ifBlank { "Saved dish" },
+                                        modifier = Modifier.size(78.dp)
+                                    )
+                                }
+                                Text(save.dish.name.ifBlank { save.dish.category.lowercase() }, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Panel {
             Text("Welcome, ${p.name}")
             if (p.trackCalories && p.calories > 0) CalorieRing(entries.calories(), p.calories)
@@ -419,7 +481,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
 @Composable private fun FoodPicker(foods: List<Food>, date: LocalDate, addFood: (Food, () -> Unit) -> Unit,
     entries: List<Entry>, updateFood: (Food, () -> Unit) -> Unit, deleteFood: (Food, () -> Unit) -> Unit, writeError: String?,
     logBatch: (List<Entry>, String, () -> Unit) -> Unit,
-    onCapture: (String) -> Unit, log: (Entry, String, () -> Unit) -> Unit) {
+    onCapture: (String) -> Unit, onSnapTable: () -> Unit = {}, log: (Entry, String, () -> Unit) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var batch by rememberSaveable { mutableStateOf(false) }
     var resultLimit by rememberSaveable { mutableIntStateOf(50) }
@@ -438,7 +500,8 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     Column(Modifier.fillMaxWidth().heightIn(max = 650.dp).imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("Log something nourishing")
         Text("For ${date.format(DateTimeFormatter.ofPattern("MMM d"))}")
-        Button(onClick = { onCapture("photo") }, modifier = Modifier.fillMaxWidth()) { Text("Take or choose a meal photo · AI") }
+        Button(onClick = onSnapTable, modifier = Modifier.fillMaxWidth()) { Text("Snap the table · Die-cut saves") }
+        OutlinedButton(onClick = { onCapture("photo") }, modifier = Modifier.fillMaxWidth()) { Text("Take or choose a meal photo · AI") }
         OutlinedButton(onClick = { onCapture("barcode") }, modifier = Modifier.fillMaxWidth()) { Text("Scan a product barcode") }
         if (foods.isNotEmpty()) OutlinedButton(onClick = { batch = true }) { Text("Log several library foods") }
         if (creating || editingFood != null) {
