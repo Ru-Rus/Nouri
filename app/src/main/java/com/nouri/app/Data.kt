@@ -463,6 +463,8 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val collections = reload.flatMapLatest { diaryDao.collectionsWithDishes().catch { emit(emptyList()) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val tags = reload.flatMapLatest { diaryDao.tags().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val dishNames = reload.flatMapLatest { diaryDao.distinctDishNames().catch { emit(emptyList()) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     fun retry() { reload.value += 1 }
@@ -561,6 +563,40 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         val id = diaryDao.saveMomentWithDishes(moment, dishes, companionIds, tagsByDishIndex)
         onSaved(id)
     }
+    fun updateDishSave(dish: DishSaveEntity, rawTags: List<String>? = null, onSaved: () -> Unit = {}) = write {
+        diaryDao.updateDish(dish)
+        if (rawTags != null) diaryDao.replaceDishTags(dish.id, rawTags)
+        onSaved()
+    }
+    fun deleteDishSave(dish: DishSaveEntity, onDeleted: () -> Unit = {}) = write {
+        diaryDao.deleteDish(dish)
+        onDeleted()
+    }
+    fun updateMoment(moment: MomentEntity, companionIds: List<Long>? = null, onSaved: () -> Unit = {}) = write {
+        diaryDao.updateMoment(moment)
+        if (companionIds != null) diaryDao.replaceMomentCompanions(moment.id, companionIds)
+        onSaved()
+    }
+    fun deleteMoment(moment: MomentEntity, onDeleted: () -> Unit = {}) = write {
+        diaryDao.deleteMoment(moment)
+        onDeleted()
+    }
+    fun assignPlaceToMoment(moment: MomentEntity, placeId: Long?, newPlaceName: String? = null, onDone: () -> Unit = {}) = write {
+        val resolvedId = when {
+            placeId != null -> {
+                val place = diaryDao.placeById(placeId)
+                if (place != null && place.status == PlaceStatus.WANT_TO_TRY) {
+                    diaryDao.promoteWishlistPlace(placeId, place.defaultStampId)
+                }
+                placeId
+            }
+            !newPlaceName.isNullOrBlank() -> diaryDao.insertPlace(PlaceEntity(name = newPlaceName.trim()))
+            else -> null
+        }
+        val stampId = resolvedId?.let { diaryDao.placeById(it)?.defaultStampId } ?: moment.stampId
+        diaryDao.updateMoment(moment.copy(placeId = resolvedId, stampId = stampId))
+        onDone()
+    }
     fun savePlace(place: PlaceEntity, onSaved: (Long) -> Unit = {}) = write {
         val id = diaryDao.insertPlace(place)
         onSaved(id)
@@ -580,6 +616,10 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     fun saveCompanion(companion: CompanionEntity, onSaved: (Long) -> Unit = {}) = write {
         val id = diaryDao.insertCompanion(companion)
         onSaved(id)
+    }
+    fun deleteCompanion(companion: CompanionEntity, onDeleted: () -> Unit = {}) = write {
+        diaryDao.deleteCompanion(companion)
+        onDeleted()
     }
     fun saveSplitBill(bill: MomentBillEntity, assignments: List<DishSplitAssignmentEntity>, onSaved: () -> Unit = {}) = write {
         diaryDao.saveSplitBill(bill, assignments)
