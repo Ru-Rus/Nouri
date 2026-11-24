@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,8 +37,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-private val Teal = Color(0xFF297D6B)
-private val Canvas = Color(0xFFF7F8F5)
+private val Cobalt = Color(0xFF1F4ED8)
+private val Canvas = Color(0xFFFAF8F3)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,14 +53,15 @@ class MainActivity : ComponentActivity() {
 fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     val context = LocalContext.current
     val settings = remember { context.getSharedPreferences("appearance", 0) }
+    val diaryPrefs = remember { context.getSharedPreferences("diary_prefs", 0) }
     var appearance by remember { mutableStateOf(settings.getString("theme", "System") ?: "System") }
     val dark = appearance == "Dark" || (appearance == "System" && isSystemInDarkTheme())
     SideEffect {
         (context as? android.app.Activity)?.window?.let { window ->
             @Suppress("DEPRECATION")
-            window.statusBarColor = if (dark) android.graphics.Color.rgb(18, 20, 19) else android.graphics.Color.rgb(247, 248, 245)
+            window.statusBarColor = if (dark) android.graphics.Color.rgb(18, 21, 28) else android.graphics.Color.rgb(250, 248, 243)
             @Suppress("DEPRECATION")
-            window.navigationBarColor = if (dark) android.graphics.Color.rgb(18, 20, 19) else android.graphics.Color.rgb(247, 248, 245)
+            window.navigationBarColor = if (dark) android.graphics.Color.rgb(18, 21, 28) else android.graphics.Color.rgb(250, 248, 243)
             androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark
@@ -68,13 +70,52 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val moments by vm.moments.collectAsStateWithLifecycle()
+    val places by vm.places.collectAsStateWithLifecycle()
+    val companions by vm.companions.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val restoring by vm.restoring.collectAsStateWithLifecycle()
     val draftLoading by vm.draftLoading.collectAsStateWithLifecycle()
     val captureDraft by vm.captureDraft.collectAsStateWithLifecycle()
     val draftError by vm.draftError.collectAsStateWithLifecycle()
     var recovery by rememberSaveable { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+
+    var activeDestId by rememberSaveable { mutableStateOf(NouriDestination.BOARD.id) }
+    val activeDest = NouriDestination.byId(activeDestId) ?: NouriDestination.BOARD
+    var boardInitialPage by rememberSaveable { mutableIntStateOf(0) }
+    var customSlots by remember {
+        mutableStateOf(ShellPreferences.decodeCustomTabs(diaryPrefs.getString("custom_tabs", null)))
+    }
+    var railOrder by remember {
+        mutableStateOf(ShellPreferences.decodeRailOrder(diaryPrefs.getString("rail_order", null)))
+    }
+    var visitedIds by remember {
+        mutableStateOf(diaryPrefs.getStringSet("visited_tools", emptySet())?.toSet() ?: emptySet())
+    }
+    var customizingSlotIndex by remember { mutableStateOf<Int?>(null) }
+
+    fun navigateTo(dest: NouriDestination) {
+        if (dest.id !in visitedIds) {
+            val next = visitedIds + dest.id
+            visitedIds = next
+            diaryPrefs.edit { putStringSet("visited_tools", next) }
+        }
+        when (dest) {
+            NouriDestination.PLACES -> {
+                boardInitialPage = 3
+                activeDestId = NouriDestination.BOARD.id
+            }
+            NouriDestination.COMPANIONS -> {
+                boardInitialPage = 4
+                activeDestId = NouriDestination.BOARD.id
+            }
+            NouriDestination.BOARD -> {
+                boardInitialPage = 0
+                activeDestId = NouriDestination.BOARD.id
+            }
+            else -> activeDestId = dest.id
+        }
+    }
+
     var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val date = LocalDate.parse(dateText)
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -100,7 +141,10 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     }
     var editing by remember { mutableStateOf<Entry?>(null) }
     var copyingMeal by remember { mutableStateOf<List<Entry>?>(null) }
-    BackHandler(enabled = searching && tab == 0 && !adding && editing == null && captureMode == null) { searching = false }
+    BackHandler(enabled = searching && activeDest == NouriDestination.NUTRITION && !adding && editing == null && captureMode == null) { searching = false }
+    BackHandler(enabled = activeDest != NouriDestination.BOARD && !adding && editing == null && captureMode == null && !snappingTable) {
+        navigateTo(NouriDestination.BOARD)
+    }
     val snackbars = remember { SnackbarHostState() }
     var pendingUndo by remember { mutableStateOf<DeletedEntryUndo?>(null) }
     LaunchedEffect(pendingUndo) {
@@ -114,7 +158,13 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     }
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) { notice?.let { snackbars.showSnackbar(it); notice = null } }
-    MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF8DD5BE)) else lightColorScheme(primary = Teal, background = Canvas, surface = Color.White)) {
+    val unplacedCount = remember(moments) { moments.count { it.moment.placeId == null && !it.moment.isHomeCooked } }
+    val hasUnseenRailTools = remember(railOrder, visitedIds) { railOrder.any { it.id !in visitedIds } }
+
+    MaterialTheme(
+        colorScheme = if (dark) darkColorScheme(primary = Color(0xFF8EB4FF), background = Color(0xFF12151C), surface = Color(0xFF191D27))
+        else lightColorScheme(primary = Cobalt, background = Canvas, surface = Color.White, secondaryContainer = Color(0xFFEEF2FF))
+    ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
                 state.loading || draftLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -134,30 +184,74 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                     containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
                         TopAppBar(
-                            title = { Text("Nouri", fontWeight = FontWeight.Bold) },
+                            title = {
+                                Text(
+                                    text = diaryPrefs.getString("diary_name", "Nouri")?.takeIf { it.isNotBlank() } ?: "Nouri",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (dark) Color(0xFF8EB4FF) else Cobalt
+                                )
+                            },
                             actions = {
-                                TextButton(onClick = { snappingTable = true }) {
-                                    Icon(Icons.Default.PhotoCamera, contentDescription = "Snap table")
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Snap table")
+                                IconButton(onClick = { navigateTo(NouriDestination.SEARCH) }) {
+                                    Icon(Icons.Default.Search, contentDescription = "Search")
+                                }
+                                IconButton(onClick = { navigateTo(NouriDestination.RAIL) }) {
+                                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Kitchen rail")
                                 }
                             }
                         )
                     },
                     bottomBar = {
-                        NavigationBar {
-                            listOf("Today", "Trends", "Health", "Profile").forEachIndexed { i, label ->
-                                NavigationBarItem(selected = tab == i, onClick = { tab = i },
-                                    icon = { Icon(listOf(Icons.Default.Home, Icons.Default.BarChart, Icons.Default.Favorite, Icons.Default.Person)[i], label) },
-                                    label = { Text(label) })
-                            }
-                        }
+                        PlateDiaryBottomBar(
+                            active = activeDest,
+                            customSlots = customSlots,
+                            hasUnseenRailTools = hasUnseenRailTools,
+                            onSelect = ::navigateTo,
+                            onLongPressSlot = { customizingSlotIndex = it },
+                            onSnapTable = { snappingTable = true }
+                        )
                     },
-                    floatingActionButton = { if (tab == 0) ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Log food") }) }
+                    floatingActionButton = {
+                        if (activeDest == NouriDestination.NUTRITION) {
+                            ExtendedFloatingActionButton(
+                                onClick = { adding = true },
+                                icon = { Icon(Icons.Default.Add, null) },
+                                text = { Text("Log food") }
+                            )
+                        }
+                    }
                 ) { padding ->
-                    Column(Modifier.padding(padding)) {
-                        when (tab) {
-                            0 -> if (searching) Column {
+                    Column(Modifier.padding(padding).fillMaxSize()) {
+                        when (activeDest) {
+                            NouriDestination.BOARD -> BoardScreen(
+                                vm = vm,
+                                initialPage = boardInitialPage,
+                                trackCalories = state.profile!!.trackCalories,
+                                onSnapTable = { snappingTable = true },
+                                onOpenSearch = { navigateTo(NouriDestination.SEARCH) }
+                            )
+                            NouriDestination.RAIL -> KitchenOrderRailScreen(
+                                ticketOrder = railOrder,
+                                visitedIds = visitedIds,
+                                momentsCount = moments.size,
+                                placesCount = places.count { it.status == PlaceStatus.VISITED },
+                                unplacedCount = unplacedCount,
+                                companionsCount = companions.size,
+                                onOpenDestination = ::navigateTo,
+                                onOpenUnplaced = { navigateTo(NouriDestination.PLACES) },
+                                onMoveTicket = { fromIdx, delta ->
+                                    val updated = ShellPreferences.moveTicket(railOrder, fromIdx, delta)
+                                    railOrder = updated
+                                    diaryPrefs.edit { putString("rail_order", ShellPreferences.encodeDestinations(updated)) }
+                                },
+                                onCustomizeTabsHint = { customizingSlotIndex = 1 }
+                            )
+                            NouriDestination.SEARCH -> UnifiedDiarySearchScreen(
+                                vm = vm,
+                                onClose = { navigateTo(NouriDestination.BOARD) },
+                                onOpenDish = { _, _ -> navigateTo(NouriDestination.BOARD) }
+                            )
+                            NouriDestination.NUTRITION -> if (searching) Column {
                                 TextButton(onClick = { searching = false }) { Text("Back to journal") }
                                 JournalSearchScreen(state.entries) { editing = it }
                             } else Today(state, date, { dateText = it.toString() }, { editing = it }, draft = captureDraft,
@@ -167,13 +261,52 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                                 moments = moments,
                                 mediaVault = vm.mediaVault,
                                 onSnapTable = { snappingTable = true })
-                            1 -> Trends(state) { dateText = it.toString(); tab = 0 }
-                            2 -> HealthScreen()
-                            else -> ProfileScreen(state.profile!!, vm, appearance) {
+                            NouriDestination.TRENDS -> Trends(state) { dateText = it.toString(); navigateTo(NouriDestination.NUTRITION) }
+                            NouriDestination.HEALTH -> HealthScreen()
+                            NouriDestination.PROFILE -> ProfileScreen(state.profile!!, vm, appearance) {
                                 appearance = it
                                 settings.edit { putString("theme", it) }
                             }
+                            else -> BoardScreen(
+                                vm = vm,
+                                initialPage = boardInitialPage,
+                                trackCalories = state.profile!!.trackCalories,
+                                onSnapTable = { snappingTable = true },
+                                onOpenSearch = { navigateTo(NouriDestination.SEARCH) }
+                            )
                         }
+                    }
+                }
+            }
+            customizingSlotIndex?.let { slotIdx ->
+                ModalBottomSheet(onDismissRequest = { customizingSlotIndex = null }) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Pick tab #${slotIdx + 2}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Board stays pinned on the left. Choose what goes in this slot.", style = MaterialTheme.typography.bodySmall)
+                        NouriDestination.entries.filter { it.customizableTabCandidate }.forEach { candidate ->
+                            val isCurrent = customSlots.getOrNull(slotIdx) == candidate
+                            OutlinedButton(
+                                onClick = {
+                                    val updated = ShellPreferences.replaceSlot(customSlots, slotIdx, candidate)
+                                    customSlots = updated
+                                    diaryPrefs.edit { putString("custom_tabs", ShellPreferences.encodeDestinations(updated)) }
+                                    customizingSlotIndex = null
+                                    notice = "Tab updated to ${candidate.label}"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(candidate.icon, contentDescription = null)
+                                Spacer(Modifier.width(10.dp))
+                                Text("${if (isCurrent) "✓ " else ""}${candidate.label} · ${candidate.subtitle}")
+                            }
+                        }
+                        Spacer(Modifier.height(24.dp))
                     }
                 }
             }
