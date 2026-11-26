@@ -606,11 +606,27 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         onDone()
     }
     fun saveStamp(stamp: StampEntity, onSaved: (Long) -> Unit = {}) = write {
-        val id = diaryDao.insertStamp(stamp)
+        val id = if (stamp.id == 0L) diaryDao.insertStamp(stamp) else {
+            diaryDao.updateStamp(stamp)
+            stamp.id
+        }
         onSaved(id)
     }
-    fun bulkAssignStamp(momentIds: List<Long>, stampId: Long?, onDone: () -> Unit = {}) = write {
-        diaryDao.bulkAssignStamp(momentIds, stampId)
+    fun deleteStamp(stamp: StampEntity, onDeleted: () -> Unit = {}) = write {
+        diaryDao.deleteStamp(stamp)
+        onDeleted()
+    }
+    fun bulkAssignStamp(momentIds: List<Long>, stampId: Long?, placeIdToSetDefault: Long? = null, onDone: () -> Unit = {}) = write {
+        if (momentIds.isNotEmpty()) {
+            diaryDao.bulkAssignStamp(momentIds, stampId)
+        }
+        if (placeIdToSetDefault != null && stampId != null) {
+            diaryDao.placeById(placeIdToSetDefault)?.let { place ->
+                if (place.defaultStampId == null) {
+                    diaryDao.updatePlace(place.copy(defaultStampId = stampId))
+                }
+            }
+        }
         onDone()
     }
     fun saveCompanion(companion: CompanionEntity, onSaved: (Long) -> Unit = {}) = write {

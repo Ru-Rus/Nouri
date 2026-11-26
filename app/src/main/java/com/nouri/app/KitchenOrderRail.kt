@@ -49,17 +49,19 @@ enum class NouriDestination(
 ) {
     BOARD("board", "Board", "5-view food journal", Icons.Default.Dashboard, "TBL-01", customizableTabCandidate = false),
     RAIL("rail", "Tools", "Kitchen order rail", Icons.AutoMirrored.Filled.ReceiptLong, "RAIL", customizableTabCandidate = true),
-    PLACES("places", "Places", "Spots & usuals", Icons.Default.Place, "PLC-02", customizableTabCandidate = true),
-    COMPANIONS("companions", "Table", "Companions & match", Icons.Default.Groups, "CMP-03", customizableTabCandidate = true),
-    SEARCH("search", "Search", "Dishes, places, tags", Icons.Default.Search, "SRC-04", customizableTabCandidate = true),
-    NUTRITION("nutrition", "Calories", "Opt-in plate & log", Icons.Default.Restaurant, "CAL-05", customizableTabCandidate = true),
-    TRENDS("trends", "Trends", "Charts & CSV export", Icons.Default.BarChart, "TRD-06", customizableTabCandidate = true),
-    HEALTH("health", "Health", "Health Connect hub", Icons.Default.Favorite, "HLT-07", customizableTabCandidate = true),
-    PROFILE("profile", "Profile", "Settings & backups", Icons.Default.Person, "PRF-08", customizableTabCandidate = true);
+    STAMPS("stamps", "Stamps", "Who fed you · book", Icons.Default.Verified, "STP-02", customizableTabCandidate = true),
+    MAP("map", "Map", "Food map & wishlist", Icons.Default.Map, "MAP-03", customizableTabCandidate = true),
+    PLACES("places", "Places", "Spots & usuals", Icons.Default.Place, "PLC-04", customizableTabCandidate = true),
+    COMPANIONS("companions", "Table", "Companions & match", Icons.Default.Groups, "CMP-05", customizableTabCandidate = true),
+    SEARCH("search", "Search", "Dishes, places, tags", Icons.Default.Search, "SRC-06", customizableTabCandidate = true),
+    NUTRITION("nutrition", "Calories", "Opt-in plate & log", Icons.Default.Restaurant, "CAL-07", customizableTabCandidate = true),
+    TRENDS("trends", "Trends", "Charts & CSV export", Icons.Default.BarChart, "TRD-08", customizableTabCandidate = true),
+    HEALTH("health", "Health", "Health Connect hub", Icons.Default.Favorite, "HLT-09", customizableTabCandidate = true),
+    PROFILE("profile", "Profile", "Settings & backups", Icons.Default.Person, "PRF-10", customizableTabCandidate = true);
 
     companion object {
-        val defaultCustomSlots = listOf(NUTRITION, RAIL, PROFILE)
-        val defaultRailOrder = listOf(SEARCH, PLACES, COMPANIONS, NUTRITION, TRENDS, HEALTH, PROFILE)
+        val defaultCustomSlots = listOf(MAP, RAIL, PROFILE)
+        val defaultRailOrder = listOf(STAMPS, MAP, SEARCH, PLACES, COMPANIONS, NUTRITION, TRENDS, HEALTH, PROFILE)
 
         fun byId(id: String): NouriDestination? = entries.firstOrNull { it.id == id }
     }
@@ -304,6 +306,8 @@ fun KitchenOrderRailScreen(
             ticketOrder.forEachIndexed { idx, dest ->
                 val unseen = dest.id !in visitedIds
                 val statLine = when (dest) {
+                    NouriDestination.STAMPS -> "Stamp book"
+                    NouriDestination.MAP -> "$placesCount on map"
                     NouriDestination.PLACES -> "$placesCount spots"
                     NouriDestination.COMPANIONS -> "$companionsCount people"
                     NouriDestination.SEARCH -> "$momentsCount tables"

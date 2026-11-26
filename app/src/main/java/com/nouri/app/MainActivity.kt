@@ -230,6 +230,15 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                                 onSnapTable = { snappingTable = true },
                                 onOpenSearch = { navigateTo(NouriDestination.SEARCH) }
                             )
+                            NouriDestination.STAMPS -> StampsBookScreen(
+                                vm = vm,
+                                onShowMessage = { notice = it }
+                            )
+                            NouriDestination.MAP -> FoodMapScreen(
+                                vm = vm,
+                                onSnapTable = { snappingTable = true },
+                                onShowMessage = { notice = it }
+                            )
                             NouriDestination.RAIL -> KitchenOrderRailScreen(
                                 ticketOrder = railOrder,
                                 visitedIds = visitedIds,
