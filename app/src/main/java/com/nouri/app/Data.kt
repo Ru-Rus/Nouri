@@ -641,6 +641,27 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         diaryDao.saveSplitBill(bill, assignments)
         onSaved()
     }
+    fun applyReceiptPrices(
+        moment: MomentEntity,
+        currencyCode: String,
+        dishUpdates: List<DishSaveEntity>,
+        newDishes: List<DishSaveEntity>,
+        bill: MomentBillEntity?,
+        onSaved: () -> Unit = {}
+    ) = write {
+        val cleanCurrency = currencyCode.trim().uppercase()
+        if (cleanCurrency.isNotEmpty() && moment.currencyCode != cleanCurrency) {
+            diaryDao.updateMoment(moment.copy(currencyCode = cleanCurrency))
+        }
+        dishUpdates.forEach { diaryDao.updateDish(it) }
+        if (newDishes.isNotEmpty()) {
+            diaryDao.insertDishes(newDishes.map { it.copy(momentId = moment.id) })
+        }
+        if (bill != null) {
+            diaryDao.upsertMomentBill(bill.copy(momentId = moment.id, currencyCode = cleanCurrency))
+        }
+        onSaved()
+    }
     fun commitTableCapture(
         tableBitmap: android.graphics.Bitmap?,
         cutouts: List<DetectedCutout>,
