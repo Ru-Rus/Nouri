@@ -243,6 +243,24 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                                 vm = vm,
                                 onShowMessage = { notice = it }
                             )
+                            NouriDestination.COLLECTIONS -> CollectionsScreen(
+                                vm = vm,
+                                onOpenPlay = { navigateTo(NouriDestination.PLAY) },
+                                onShowMessage = { notice = it }
+                            )
+                            NouriDestination.WHEEL -> CravingWheelScreen(
+                                vm = vm,
+                                onShowMessage = { notice = it }
+                            )
+                            NouriDestination.PLAY -> PlayModeScreen(vm = vm)
+                            NouriDestination.YOU -> YouScreen(
+                                vm = vm,
+                                profileName = state.profile!!.name,
+                                onOpenPlay = { navigateTo(NouriDestination.PLAY) },
+                                onOpenWheel = { navigateTo(NouriDestination.WHEEL) },
+                                onOpenCollections = { navigateTo(NouriDestination.COLLECTIONS) },
+                                onOpenProfile = { navigateTo(NouriDestination.PROFILE) }
+                            )
                             NouriDestination.RAIL -> KitchenOrderRailScreen(
                                 ticketOrder = railOrder,
                                 visitedIds = visitedIds,
