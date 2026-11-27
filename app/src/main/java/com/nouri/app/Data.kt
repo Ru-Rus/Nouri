@@ -667,6 +667,14 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         diaryDao.deleteCravingWheel(wheel)
         onDeleted()
     }
+    fun saveStudioDesign(design: StudioDesignEntity, onSaved: (Long) -> Unit = {}) = write {
+        val id = diaryDao.insertStudioDesign(design)
+        onSaved(id)
+    }
+    fun deleteStudioDesign(design: StudioDesignEntity, onDeleted: () -> Unit = {}) = write {
+        diaryDao.deleteStudioDesign(design)
+        onDeleted()
+    }
     fun saveSplitBill(bill: MomentBillEntity, assignments: List<DishSplitAssignmentEntity>, onSaved: () -> Unit = {}) = write {
         diaryDao.saveSplitBill(bill, assignments)
         onSaved()
