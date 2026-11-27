@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -55,18 +56,21 @@ enum class NouriDestination(
     COLLECTIONS("collections", "Jars", "Pantry & smart jars", Icons.Default.Inventory2, "JAR-05", customizableTabCandidate = true),
     WHEEL("wheel", "Wheel", "Craving wheel + veto", Icons.Default.Casino, "WHL-06", customizableTabCandidate = true),
     PLAY("play", "Play", "Physics & 6 games", Icons.Default.SportsEsports, "PLY-07", customizableTabCandidate = true),
-    YOU("you", "You", "Memories & rhythm", Icons.Default.AutoAwesome, "YOU-08", customizableTabCandidate = true),
-    PLACES("places", "Places", "Spots & usuals", Icons.Default.Place, "PLC-09", customizableTabCandidate = true),
-    COMPANIONS("companions", "Table", "Companions & match", Icons.Default.Groups, "CMP-10", customizableTabCandidate = true),
-    SEARCH("search", "Search", "Dishes, places, tags", Icons.Default.Search, "SRC-11", customizableTabCandidate = true),
-    NUTRITION("nutrition", "Calories", "Opt-in plate & log", Icons.Default.Restaurant, "CAL-12", customizableTabCandidate = true),
-    TRENDS("trends", "Trends", "Charts & CSV export", Icons.Default.BarChart, "TRD-13", customizableTabCandidate = true),
-    HEALTH("health", "Health", "Health Connect hub", Icons.Default.Favorite, "HLT-14", customizableTabCandidate = true),
-    PROFILE("profile", "Profile", "Settings & backups", Icons.Default.Person, "PRF-15", customizableTabCandidate = true);
+    STUDIO("studio", "Studio", "Collages & 20 cards", Icons.Default.AutoFixHigh, "STD-08", customizableTabCandidate = true),
+    SERVED("served", "Served", "Month & year stories", Icons.AutoMirrored.Filled.MenuBook, "SRV-09", customizableTabCandidate = true),
+    LOOK("look", "Look", "20 looks & fonts", Icons.Default.Palette, "LOK-10", customizableTabCandidate = true),
+    YOU("you", "You", "Memories & rhythm", Icons.Default.AutoAwesome, "YOU-11", customizableTabCandidate = true),
+    PLACES("places", "Places", "Spots & usuals", Icons.Default.Place, "PLC-12", customizableTabCandidate = true),
+    COMPANIONS("companions", "Table", "Companions & match", Icons.Default.Groups, "CMP-13", customizableTabCandidate = true),
+    SEARCH("search", "Search", "Dishes, places, tags", Icons.Default.Search, "SRC-14", customizableTabCandidate = true),
+    NUTRITION("nutrition", "Calories", "Opt-in plate & log", Icons.Default.Restaurant, "CAL-15", customizableTabCandidate = true),
+    TRENDS("trends", "Trends", "Charts & CSV export", Icons.Default.BarChart, "TRD-16", customizableTabCandidate = true),
+    HEALTH("health", "Health", "Health Connect hub", Icons.Default.Favorite, "HLT-17", customizableTabCandidate = true),
+    PROFILE("profile", "Profile", "Settings & backups", Icons.Default.Person, "PRF-18", customizableTabCandidate = true);
 
     companion object {
         val defaultCustomSlots = listOf(MAP, RAIL, YOU)
-        val defaultRailOrder = listOf(STAMPS, MAP, PRICES, COLLECTIONS, WHEEL, PLAY, YOU, SEARCH, PLACES, COMPANIONS, NUTRITION, TRENDS, HEALTH, PROFILE)
+        val defaultRailOrder = listOf(STAMPS, MAP, PRICES, COLLECTIONS, WHEEL, PLAY, STUDIO, SERVED, LOOK, YOU, SEARCH, PLACES, COMPANIONS, NUTRITION, TRENDS, HEALTH, PROFILE)
 
         fun byId(id: String): NouriDestination? = entries.firstOrNull { it.id == id }
     }
@@ -317,6 +321,9 @@ fun KitchenOrderRailScreen(
                     NouriDestination.COLLECTIONS -> "Pantry jars"
                     NouriDestination.WHEEL -> "Spin + veto"
                     NouriDestination.PLAY -> "Physics & games"
+                    NouriDestination.STUDIO -> "20 cards & MP4"
+                    NouriDestination.SERVED -> "Month/Year story"
+                    NouriDestination.LOOK -> "20 looks & type"
                     NouriDestination.YOU -> "Your rhythm"
                     NouriDestination.PLACES -> "$placesCount spots"
                     NouriDestination.COMPANIONS -> "$companionsCount people"

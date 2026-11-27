@@ -23,7 +23,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -36,9 +35,6 @@ import coil3.compose.AsyncImage
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
-
-private val Cobalt = Color(0xFF1F4ED8)
-private val Canvas = Color(0xFFFAF8F3)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -160,10 +156,22 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     LaunchedEffect(notice) { notice?.let { snackbars.showSnackbar(it); notice = null } }
     val unplacedCount = remember(moments) { moments.count { it.moment.placeId == null && !it.moment.isHomeCooked } }
     val hasUnseenRailTools = remember(railOrder, visitedIds) { railOrder.any { it.id !in visitedIds } }
+    var lookConfig by remember {
+        mutableStateOf(
+            LookConfig(
+                paletteId = diaryPrefs.getString("look_palette", "cobalt") ?: "cobalt",
+                typeThemeId = diaryPrefs.getString("look_type", "cobalt_default") ?: "cobalt_default",
+                diaryWordmark = LookCatalog.sanitizeWordmark(diaryPrefs.getString("diary_name", "Nouri") ?: "Nouri"),
+                appIconId = diaryPrefs.getString("look_icon", "cobalt") ?: "cobalt"
+            )
+        )
+    }
+    val activePalette = remember(lookConfig.paletteId) { LookCatalog.paletteById(lookConfig.paletteId) }
+    val activeTypeTheme = remember(lookConfig.typeThemeId) { LookCatalog.typeThemeById(lookConfig.typeThemeId) }
 
     MaterialTheme(
-        colorScheme = if (dark) darkColorScheme(primary = Color(0xFF8EB4FF), background = Color(0xFF12151C), surface = Color(0xFF191D27))
-        else lightColorScheme(primary = Cobalt, background = Canvas, surface = Color.White, secondaryContainer = Color(0xFFEEF2FF))
+        colorScheme = LookCatalog.toColorScheme(activePalette, forceDark = dark),
+        typography = LookCatalog.toTypography(activeTypeTheme)
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
@@ -186,9 +194,9 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                         TopAppBar(
                             title = {
                                 Text(
-                                    text = diaryPrefs.getString("diary_name", "Nouri")?.takeIf { it.isNotBlank() } ?: "Nouri",
+                                    text = lookConfig.diaryWordmark,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (dark) Color(0xFF8EB4FF) else Cobalt
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             },
                             actions = {
@@ -253,6 +261,24 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                                 onShowMessage = { notice = it }
                             )
                             NouriDestination.PLAY -> PlayModeScreen(vm = vm)
+                            NouriDestination.STUDIO -> ShareStudioScreen(
+                                vm = vm,
+                                onShowMessage = { notice = it }
+                            )
+                            NouriDestination.SERVED -> ServedScreen(vm = vm)
+                            NouriDestination.LOOK -> LookStudioScreen(
+                                config = lookConfig,
+                                onUpdateConfig = { updated ->
+                                    lookConfig = updated
+                                    diaryPrefs.edit {
+                                        putString("look_palette", updated.paletteId)
+                                        putString("look_type", updated.typeThemeId)
+                                        putString("diary_name", updated.diaryWordmark)
+                                        putString("look_icon", updated.appIconId)
+                                    }
+                                    notice = "Look updated"
+                                }
+                            )
                             NouriDestination.YOU -> YouScreen(
                                 vm = vm,
                                 profileName = state.profile!!.name,
