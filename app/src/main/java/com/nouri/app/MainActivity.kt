@@ -239,6 +239,10 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                                 onSnapTable = { snappingTable = true },
                                 onShowMessage = { notice = it }
                             )
+                            NouriDestination.PRICES -> PricesScreen(
+                                vm = vm,
+                                onShowMessage = { notice = it }
+                            )
                             NouriDestination.RAIL -> KitchenOrderRailScreen(
                                 ticketOrder = railOrder,
                                 visitedIds = visitedIds,

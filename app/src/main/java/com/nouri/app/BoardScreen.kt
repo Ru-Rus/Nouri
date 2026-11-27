@@ -36,6 +36,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -90,6 +92,8 @@ fun BoardScreen(
     var selectedDishPair by remember { mutableStateOf<Pair<DishSaveFull, MomentFull>?>(null) }
     var editingPlaceForMoment by remember { mutableStateOf<MomentFull?>(null) }
     var editingCompanionsForMoment by remember { mutableStateOf<MomentFull?>(null) }
+    var splitBillMomentId by remember { mutableStateOf<Long?>(null) }
+    var scanReceiptMomentId by remember { mutableStateOf<Long?>(null) }
     var openPlaceId by rememberSaveable { mutableStateOf<Long?>(null) }
     var openCompanionId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showUnplacedInbox by rememberSaveable { mutableStateOf(false) }
@@ -202,7 +206,9 @@ fun BoardScreen(
                             onTapDish = { dish, moment -> selectedDishPair = dish to moment },
                             onAssignPlace = { editingPlaceForMoment = it },
                             onEditCompanions = { editingCompanionsForMoment = it },
-                            onOpenPlace = { openPlaceId = it }
+                            onOpenPlace = { openPlaceId = it },
+                            onOpenSplitBill = { splitBillMomentId = it.moment.id },
+                            onScanReceipt = { scanReceiptMomentId = it.moment.id }
                         )
                         1 -> MonthCalendarPage(
                             moments = filteredMoments,
@@ -433,6 +439,44 @@ fun BoardScreen(
             dismissButton = { TextButton(onClick = { showAddPlaceDialog = false }) { Text("Cancel") } }
         )
     }
+
+    splitBillMomentId?.let { id ->
+        val m = allMoments.firstOrNull { it.moment.id == id }
+        if (m != null) {
+            ModalBottomSheet(onDismissRequest = { splitBillMomentId = null }) {
+                SplitBillSheet(
+                    moment = m,
+                    allCompanions = companions,
+                    vm = vm,
+                    onOpenReceiptScanner = {
+                        splitBillMomentId = null
+                        scanReceiptMomentId = m.moment.id
+                    },
+                    onDone = { splitBillMomentId = null }
+                )
+            }
+        }
+    }
+
+    scanReceiptMomentId?.let { id ->
+        val m = allMoments.firstOrNull { it.moment.id == id }
+        if (m != null) {
+            Dialog(
+                onDismissRequest = { scanReceiptMomentId = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+            ) {
+                ReceiptScannerDialog(
+                    moment = m,
+                    vm = vm,
+                    onDismiss = { scanReceiptMomentId = null },
+                    onApplied = {
+                        scanReceiptMomentId = null
+                        splitBillMomentId = m.moment.id
+                    }
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -446,7 +490,9 @@ private fun MomentFeedPage(
     onTapDish: (DishSaveFull, MomentFull) -> Unit,
     onAssignPlace: (MomentFull) -> Unit,
     onEditCompanions: (MomentFull) -> Unit,
-    onOpenPlace: (Long) -> Unit
+    onOpenPlace: (Long) -> Unit,
+    onOpenSplitBill: (MomentFull) -> Unit,
+    onScanReceipt: (MomentFull) -> Unit
 ) {
     val displayed = remember(moments, highlightDate) {
         if (highlightDate == null) moments else moments.filter { it.moment.date == highlightDate.toString() }
@@ -511,7 +557,9 @@ private fun MomentFeedPage(
                 onTapDish = { onTapDish(it, moment) },
                 onAssignPlace = { onAssignPlace(moment) },
                 onEditCompanions = { onEditCompanions(moment) },
-                onOpenPlace = onOpenPlace
+                onOpenPlace = onOpenPlace,
+                onOpenSplitBill = { onOpenSplitBill(moment) },
+                onScanReceipt = { onScanReceipt(moment) }
             )
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -526,7 +574,9 @@ private fun MomentTableCard(
     onTapDish: (DishSaveFull) -> Unit,
     onAssignPlace: () -> Unit,
     onEditCompanions: () -> Unit,
-    onOpenPlace: (Long) -> Unit
+    onOpenPlace: (Long) -> Unit,
+    onOpenSplitBill: () -> Unit,
+    onScanReceipt: () -> Unit
 ) {
     val timeText = remember(moment.moment.capturedAt) {
         runCatching {
@@ -709,11 +759,29 @@ private fun MomentTableCard(
                 if (drinkCount > 0) add("$drinkCount drink")
                 if (otherCount > 0) add("$otherCount other")
             }
-            Text(
-                summaryParts.joinToString(" · ").ifEmpty { "${moment.dishes.size} saves" },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    summaryParts.joinToString(" · ").ifEmpty { "${moment.dishes.size} saves" },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AssistChip(
+                        onClick = onScanReceipt,
+                        leadingIcon = { Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                        label = { Text("Receipt", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    AssistChip(
+                        onClick = onOpenSplitBill,
+                        leadingIcon = { Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                        label = { Text("Split", style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
 
             if (moment.moment.note.isNotBlank()) {
                 Text(
