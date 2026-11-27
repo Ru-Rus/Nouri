@@ -89,6 +89,73 @@ fun BoardScreen(
         if (pagerState.currentPage != target) pagerState.scrollToPage(target)
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val consentStore = remember { AiConsentStore(context.getSharedPreferences("diary_prefs", android.content.Context.MODE_PRIVATE)) }
+    var pendingAiConsent by remember { mutableStateOf<Pair<AiFeature, () -> Unit>?>(null) }
+
+    fun requireAiConsent(feature: AiFeature, action: () -> Unit) {
+        if (consentStore.hasConsent(feature)) action()
+        else pendingAiConsent = feature to action
+    }
+
+    fun runReadTable(moment: MomentFull, targetDishId: Long? = null, fixHint: String? = null) {
+        requireAiConsent(AiFeature.READ_TABLE) {
+            scope.launch {
+                val results = if (consentStore.backendMode() == AiBackendMode.BYOK_API) {
+                    val provider = consentStore.byokProvider()
+                    val key = SecureKeyVault.loadApiKey(context, provider)
+                    if (!key.isNullOrBlank()) {
+                        val payload = AiKitchenEngine.buildMinimalReadPayload(
+                            moment = moment,
+                            allMoments = allMoments,
+                            mediaVault = vm.mediaVault,
+                            trackCalories = trackCalories,
+                            targetDishIds = targetDishId?.let { listOf(it) },
+                            userFixHint = fixHint
+                        )
+                        ByokAiClient.callTextOrCutouts(
+                            provider = provider,
+                            apiKey = key,
+                            prompt = AiKitchenEngine.buildReadTablePrompt(payload),
+                            cutoutBase64Images = payload.cutoutBase64ByDishId.values.toList()
+                        ).fold(
+                            onSuccess = { raw ->
+                                runCatching {
+                                    AiKitchenEngine.parseReadTableJson(raw, payload.dishIds, trackCalories, provider.label)
+                                }.getOrDefault(emptyList())
+                                    .ifEmpty { AiKitchenEngine.readTableOnDevice(moment, allMoments, trackCalories, targetDishId, fixHint) }
+                            },
+                            onFailure = { AiKitchenEngine.readTableOnDevice(moment, allMoments, trackCalories, targetDishId, fixHint) }
+                        )
+                    } else AiKitchenEngine.readTableOnDevice(moment, allMoments, trackCalories, targetDishId, fixHint)
+                } else {
+                    AiKitchenEngine.readTableOnDevice(moment, allMoments, trackCalories, targetDishId, fixHint)
+                }
+                vm.applyReadTableResults(moment, results, trackCalories)
+            }
+        }
+    }
+
+    fun runHereAgain(summary: PlaceDirectorySummary) {
+        requireAiConsent(AiFeature.HERE_AGAIN) {
+            scope.launch {
+                val localLine = AiKitchenEngine.distillHereAgainOnDevice(summary.place, summary.moments)
+                val finalLine = if (consentStore.backendMode() == AiBackendMode.BYOK_API) {
+                    val provider = consentStore.byokProvider()
+                    val key = SecureKeyVault.loadApiKey(context, provider)
+                    if (!key.isNullOrBlank()) {
+                        ByokAiClient.callTextOrCutouts(
+                            provider,
+                            key,
+                            AiKitchenEngine.buildHereAgainPrompt(summary.place, summary.moments)
+                        ).getOrDefault(localLine).take(140)
+                    } else localLine
+                } else localLine
+                vm.updatePlaceHereAgainSummary(summary.place.id, finalLine)
+            }
+        }
+    }
+
     var selectedDishPair by remember { mutableStateOf<Pair<DishSaveFull, MomentFull>?>(null) }
     var editingPlaceForMoment by remember { mutableStateOf<MomentFull?>(null) }
     var editingCompanionsForMoment by remember { mutableStateOf<MomentFull?>(null) }
@@ -121,7 +188,8 @@ fun BoardScreen(
                 summary = activePlaceSummary,
                 mediaVault = vm.mediaVault,
                 onBack = { openPlaceId = null },
-                onTapDish = { dish, moment -> selectedDishPair = dish to moment }
+                onTapDish = { dish, moment -> selectedDishPair = dish to moment },
+                onDistillHereAgain = { runHereAgain(activePlaceSummary) }
             )
         }
         activeCompanionSummary != null -> {
@@ -208,7 +276,8 @@ fun BoardScreen(
                             onEditCompanions = { editingCompanionsForMoment = it },
                             onOpenPlace = { openPlaceId = it },
                             onOpenSplitBill = { splitBillMomentId = it.moment.id },
-                            onScanReceipt = { scanReceiptMomentId = it.moment.id }
+                            onScanReceipt = { scanReceiptMomentId = it.moment.id },
+                            onReadTable = { runReadTable(it) }
                         )
                         1 -> MonthCalendarPage(
                             moments = filteredMoments,
@@ -243,6 +312,19 @@ fun BoardScreen(
         }
     }
 
+    pendingAiConsent?.let { (feature, action) ->
+        AiConsentDialog(
+            feature = feature,
+            backendMode = consentStore.backendMode(),
+            onDismiss = { pendingAiConsent = null },
+            onAccept = {
+                consentStore.setConsent(feature, true)
+                pendingAiConsent = null
+                action()
+            }
+        )
+    }
+
     // Dish Save Detail Editor Sheet
     selectedDishPair?.let { (dishFull, moment) ->
         ModalBottomSheet(onDismissRequest = { selectedDishPair = null }) {
@@ -257,6 +339,10 @@ fun BoardScreen(
                 },
                 onDelete = {
                     vm.deleteDishSave(dishFull.dish) { selectedDishPair = null }
+                },
+                onFixRead = { hint ->
+                    runReadTable(moment, targetDishId = dishFull.dish.id, fixHint = hint)
+                    selectedDishPair = null
                 }
             )
         }
@@ -492,7 +578,8 @@ private fun MomentFeedPage(
     onEditCompanions: (MomentFull) -> Unit,
     onOpenPlace: (Long) -> Unit,
     onOpenSplitBill: (MomentFull) -> Unit,
-    onScanReceipt: (MomentFull) -> Unit
+    onScanReceipt: (MomentFull) -> Unit,
+    onReadTable: (MomentFull) -> Unit
 ) {
     val displayed = remember(moments, highlightDate) {
         if (highlightDate == null) moments else moments.filter { it.moment.date == highlightDate.toString() }
@@ -559,7 +646,8 @@ private fun MomentFeedPage(
                 onEditCompanions = { onEditCompanions(moment) },
                 onOpenPlace = onOpenPlace,
                 onOpenSplitBill = { onOpenSplitBill(moment) },
-                onScanReceipt = { onScanReceipt(moment) }
+                onScanReceipt = { onScanReceipt(moment) },
+                onReadTable = { onReadTable(moment) }
             )
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -576,7 +664,8 @@ private fun MomentTableCard(
     onEditCompanions: () -> Unit,
     onOpenPlace: (Long) -> Unit,
     onOpenSplitBill: () -> Unit,
-    onScanReceipt: () -> Unit
+    onScanReceipt: () -> Unit,
+    onReadTable: () -> Unit
 ) {
     val timeText = remember(moment.moment.capturedAt) {
         runCatching {
@@ -770,6 +859,11 @@ private fun MomentTableCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AssistChip(
+                        onClick = onReadTable,
+                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                        label = { Text("Read", style = MaterialTheme.typography.labelSmall) }
+                    )
                     AssistChip(
                         onClick = onScanReceipt,
                         leadingIcon = { Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(14.dp)) },
@@ -1211,17 +1305,31 @@ private fun PlaceDetailPage(
     summary: PlaceDirectorySummary,
     mediaVault: MediaVault,
     onBack: () -> Unit,
-    onTapDish: (DishSaveFull, MomentFull) -> Unit
+    onTapDish: (DishSaveFull, MomentFull) -> Unit,
+    onDistillHereAgain: () -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(summary.place.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("${summary.visitCount} visits · ${summary.totalSaves} saves", style = MaterialTheme.typography.bodySmall)
             }
+            TextButton(onClick = onDistillHereAgain) {
+                Text(if (summary.place.hereAgainSummary.isNullOrBlank()) "Here Again" else "Refresh")
+            }
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            summary.place.hereAgainSummary?.takeIf { it.isNotBlank() }?.let { line ->
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Here Again", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text("“$line”", style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic)
+                        }
+                    }
+                }
+            }
             summary.memory?.let { mem ->
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = BoardCobalt.copy(alpha = 0.08f)), modifier = Modifier.fillMaxWidth()) {
@@ -1374,7 +1482,8 @@ private fun DishSaveDetailSheet(
     pastNames: List<String>,
     trackCalories: Boolean,
     onSave: (DishSaveEntity, List<String>) -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onFixRead: (String) -> Unit
 ) {
     val d = dishFull.dish
     var name by remember(d.id) { mutableStateOf(d.name) }
@@ -1388,6 +1497,7 @@ private fun DishSaveDetailSheet(
     var caloriesText by remember(d.id) { mutableStateOf(d.calories?.toString() ?: "") }
     var tagsText by remember(d.id) { mutableStateOf(dishFull.tags.joinToString(", ") { "#${it.name}" }) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showFixReadDialog by remember { mutableStateOf(false) }
 
     val file = mediaVault.resolve(d.cutoutPath ?: d.thumbnailPath)
     val nameSuggestions = remember(pastNames, name) {
@@ -1428,13 +1538,57 @@ private fun DishSaveDetailSheet(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // One-tap chips from your previously entered dish names
-        if (nameSuggestions.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                nameSuggestions.forEach { chip ->
-                    AssistChip(onClick = { name = chip }, label = { Text(chip) })
-                }
+        // PlateDiary "Read the Table" AI idea chip (never overwrites user's typed name) + Fix a Read
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            d.aiSuggestedName?.takeIf { it.isNotBlank() && !it.equals(name.trim(), ignoreCase = true) }?.let { idea ->
+                AssistChip(
+                    onClick = { name = idea },
+                    leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Use AI idea: $idea") }
+                )
             }
+            AssistChip(
+                onClick = { showFixReadDialog = true },
+                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = { Text("Fix a Read") }
+            )
+            nameSuggestions.forEach { chip ->
+                AssistChip(onClick = { name = chip }, label = { Text(chip) })
+            }
+        }
+
+        if (showFixReadDialog) {
+            var fixWords by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { showFixReadDialog = false },
+                title = { Text("Fix a Read") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Correct this dish with your own words and Nouri will re-read it with your words leading.")
+                        OutlinedTextField(
+                            value = fixWords,
+                            onValueChange = { fixWords = it },
+                            label = { Text("e.g., Chicken katsu curry") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = fixWords.isNotBlank(),
+                        onClick = {
+                            showFixReadDialog = false
+                            onFixRead(fixWords.trim())
+                        }
+                    ) { Text("Re-read dish") }
+                },
+                dismissButton = { TextButton(onClick = { showFixReadDialog = false }) { Text("Cancel") } }
+            )
         }
 
         // Category pills (Food / Drink / Other)

@@ -220,7 +220,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                         )
                     },
                     floatingActionButton = {
-                        if (activeDest == NouriDestination.NUTRITION) {
+                        if (activeDest == NouriDestination.NUTRITION && state.profile!!.trackCalories) {
                             ExtendedFloatingActionButton(
                                 onClick = { adding = true },
                                 icon = { Icon(Icons.Default.Add, null) },
@@ -279,6 +279,13 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                                     notice = "Look updated"
                                 }
                             )
+                            NouriDestination.ASK -> AskDiaryScreen(
+                                vm = vm,
+                                trackCalories = state.profile!!.trackCalories,
+                                onOpenBoard = { navigateTo(NouriDestination.BOARD) },
+                                onOpenPlaces = { navigateTo(NouriDestination.PLACES) },
+                                onShowMessage = { notice = it }
+                            )
                             NouriDestination.YOU -> YouScreen(
                                 vm = vm,
                                 profileName = state.profile!!.name,
@@ -308,16 +315,33 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                                 onClose = { navigateTo(NouriDestination.BOARD) },
                                 onOpenDish = { _, _ -> navigateTo(NouriDestination.BOARD) }
                             )
-                            NouriDestination.NUTRITION -> if (searching) Column {
-                                TextButton(onClick = { searching = false }) { Text("Back to journal") }
-                                JournalSearchScreen(state.entries) { editing = it }
-                            } else Today(state, date, { dateText = it.toString() }, { editing = it }, draft = captureDraft,
-                                resume = { captureMode = captureDraft?.mode }, discard = { discardOnly = true }, draftError = draftError,
-                                search = { searching = true },
-                                copyMeal = { vm.error.value = null; copyingMeal = it },
+                            NouriDestination.NUTRITION -> CaloriesPlateScreen(
+                                state = state,
+                                selectedDate = date,
+                                onSelectDate = { dateText = it.toString() },
                                 moments = moments,
                                 mediaVault = vm.mediaVault,
-                                onSnapTable = { snappingTable = true })
+                                onToggleTrackCalories = { enabled ->
+                                    val updated = state.profile!!.copy(trackCalories = enabled)
+                                    vm.saveProfile(updated)
+                                    notice = if (enabled) "Calories, on a Plate turned on" else "Calories turned off — calm journal restored"
+                                },
+                                onSnapTable = { snappingTable = true },
+                                onOpenTrends = { navigateTo(NouriDestination.TRENDS) },
+                                onOpenHealth = { navigateTo(NouriDestination.HEALTH) },
+                                fullNutritionContent = {
+                                    if (searching) Column {
+                                        TextButton(onClick = { searching = false }) { Text("Back to journal") }
+                                        JournalSearchScreen(state.entries) { editing = it }
+                                    } else Today(state, date, { dateText = it.toString() }, { editing = it }, draft = captureDraft,
+                                        resume = { captureMode = captureDraft?.mode }, discard = { discardOnly = true }, draftError = draftError,
+                                        search = { searching = true },
+                                        copyMeal = { vm.error.value = null; copyingMeal = it },
+                                        moments = moments,
+                                        mediaVault = vm.mediaVault,
+                                        onSnapTable = { snappingTable = true })
+                                }
+                            )
                             NouriDestination.TRENDS -> Trends(state) { dateText = it.toString(); navigateTo(NouriDestination.NUTRITION) }
                             NouriDestination.HEALTH -> HealthScreen()
                             NouriDestination.PROFILE -> ProfileScreen(state.profile!!, vm, appearance) {
