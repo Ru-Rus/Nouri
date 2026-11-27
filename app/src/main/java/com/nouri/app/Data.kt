@@ -463,6 +463,10 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val collections = reload.flatMapLatest { diaryDao.collectionsWithDishes().catch { emit(emptyList()) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val cravingWheels = reload.flatMapLatest { diaryDao.cravingWheels().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val studioDesigns = reload.flatMapLatest { diaryDao.studioDesigns().catch { emit(emptyList()) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val tags = reload.flatMapLatest { diaryDao.tags().catch { emit(emptyList()) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val dishNames = reload.flatMapLatest { diaryDao.distinctDishNames().catch { emit(emptyList()) } }
@@ -635,6 +639,32 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun deleteCompanion(companion: CompanionEntity, onDeleted: () -> Unit = {}) = write {
         diaryDao.deleteCompanion(companion)
+        onDeleted()
+    }
+    fun saveCollection(collection: CollectionEntity, onSaved: (Long) -> Unit = {}) = write {
+        val id = if (collection.id == 0L) diaryDao.insertCollection(collection) else {
+            diaryDao.updateCollection(collection)
+            collection.id
+        }
+        onSaved(id)
+    }
+    fun deleteCollection(collection: CollectionEntity, onDeleted: () -> Unit = {}) = write {
+        diaryDao.deleteCollection(collection)
+        onDeleted()
+    }
+    fun toggleCollectionItem(collectionId: Long, dishSaveId: Long, add: Boolean) = write {
+        val ref = CollectionItemCrossRef(collectionId, dishSaveId)
+        if (add) diaryDao.insertCollectionItem(ref) else diaryDao.deleteCollectionItem(ref)
+    }
+    fun saveCravingWheel(wheel: CravingWheelEntity, onSaved: (Long) -> Unit = {}) = write {
+        val id = if (wheel.id == 0L) diaryDao.insertCravingWheel(wheel) else {
+            diaryDao.updateCravingWheel(wheel)
+            wheel.id
+        }
+        onSaved(id)
+    }
+    fun deleteCravingWheel(wheel: CravingWheelEntity, onDeleted: () -> Unit = {}) = write {
+        diaryDao.deleteCravingWheel(wheel)
         onDeleted()
     }
     fun saveSplitBill(bill: MomentBillEntity, assignments: List<DishSplitAssignmentEntity>, onSaved: () -> Unit = {}) = write {
