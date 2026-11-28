@@ -92,6 +92,7 @@ object DriveUriInspector {
  */
 object ZipBackupEngine {
     private const val MAX_ZIP_UNCOMPRESSED_BYTES = 200L * 1024L * 1024L // 200 MB safety ceiling
+    private const val MAX_ZIP_SINGLE_ENTRY_BYTES = 25L * 1024L * 1024L // 25 MB per-entry safety ceiling
     private const val MAX_ZIP_ENTRY_COUNT = 5000
 
     /** Encodes a v3 JSON payload containing both legacy nutrition records and full Room v4 visual diary data. */
@@ -474,8 +475,29 @@ object ZipBackupEngine {
      * - `journal.json` (v3 JSON with profile, foods, entries, and full Room v4 diary)
      * - `analytics/meals.csv` & `analytics/dining_diary.csv`
      * - `media/<relativePath>` (all referenced WebP cutouts, tables, stamps, studio previews)
+     *
+     * When [passphrase] is non-blank, the entire ZIP archive is encrypted with AES-256-GCM
+     * (`NOURENC1` header + 16-byte PBKDF2 salt + 12-byte IV + ciphertext).
      */
     fun writeZipV3(
+        outputStream: OutputStream,
+        journal: JournalBackup,
+        diary: DiarySnapshot,
+        mediaRootDir: File,
+        passphrase: String? = null
+    ): Int {
+        val cleanPassphrase = passphrase?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanPassphrase != null) {
+            val plainBuffer = ByteArrayOutputStream()
+            val count = writePlainZipV3(plainBuffer, journal, diary, mediaRootDir)
+            val encrypted = BackupCrypto.encrypt(plainBuffer.toByteArray(), cleanPassphrase)
+            outputStream.write(encrypted)
+            return count
+        }
+        return writePlainZipV3(outputStream, journal, diary, mediaRootDir)
+    }
+
+    private fun writePlainZipV3(
         outputStream: OutputStream,
         journal: JournalBackup,
         diary: DiarySnapshot,
@@ -508,11 +530,28 @@ object ZipBackupEngine {
     }
 
     /**
-     * Reads either a ZIP Backup v3 archive OR a legacy v1/v2/v3 plain JSON file transparently.
+     * Reads either a ZIP Backup v3 archive (plain or `NOURENC1` passphrase-encrypted) OR a legacy v1/v2/v3 plain JSON file transparently.
      * Enforces zip-slip protection and safe size limits.
      */
-    fun readBackupStream(inputStream: InputStream): FullBackupV3 {
+    fun readBackupStream(inputStream: InputStream, passphrase: String? = null): FullBackupV3 {
         val buffered = BufferedInputStream(inputStream)
+        buffered.mark(16)
+        val header = ByteArray(8)
+        val read = buffered.read(header)
+        buffered.reset()
+
+        val isEncrypted = read == BackupCrypto.MAGIC.size &&
+            BackupCrypto.MAGIC.indices.all { header[it] == BackupCrypto.MAGIC[it] }
+        if (isEncrypted) {
+            val encBytes = readBounded(buffered, MAX_ZIP_UNCOMPRESSED_BYTES.toInt())
+            val plainBytes = BackupCrypto.decrypt(encBytes, passphrase.orEmpty())
+            return readPlainBackupStream(plainBytes.inputStream())
+        }
+        return readPlainBackupStream(buffered)
+    }
+
+    private fun readPlainBackupStream(inputStream: InputStream): FullBackupV3 {
+        val buffered = if (inputStream is BufferedInputStream) inputStream else BufferedInputStream(inputStream)
         buffered.mark(4)
         val header = ByteArray(4)
         val read = buffered.read(header)
@@ -538,10 +577,13 @@ object ZipBackupEngine {
                 if (!entry.isDirectory) {
                     val baos = ByteArrayOutputStream()
                     val buf = ByteArray(8192)
+                    var entryBytes = 0L
                     while (true) {
                         val n = zis.read(buf)
                         if (n <= 0) break
+                        entryBytes += n
                         totalBytes += n
+                        require(entryBytes <= MAX_ZIP_SINGLE_ENTRY_BYTES) { "A single file in the backup archive exceeds the 25 MB safety limit." }
                         require(totalBytes <= MAX_ZIP_UNCOMPRESSED_BYTES) { "Backup archive exceeds the 200 MB safety limit." }
                         baos.write(buf, 0, n)
                     }
@@ -601,18 +643,17 @@ class DailyBackupWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = applicationContext.getSharedPreferences("backup_status", Context.MODE_PRIVATE)
-        val db = Room.databaseBuilder(applicationContext, NouriDatabase::class.java, "nouri.db")
-            .addMigrations(migration1To2, migration2To3, migration3To4)
-            .build()
+        val db = NouriDatabase.getInstance(applicationContext)
         try {
             val journal = runCatching { db.dao().snapshot() }.getOrNull() ?: return@withContext Result.success()
             val diary = db.diaryDao().snapshotDiary()
             val mediaRoot = File(applicationContext.filesDir, "media")
             val backupDir = File(applicationContext.filesDir, "backups").apply { mkdirs() }
             val dailyFile = File(backupDir, "nouri-daily-${LocalDate.now()}.zip")
+            val passphrase = SecureKeyVault.loadBackupPassphrase(applicationContext)
 
             dailyFile.outputStream().use { out ->
-                ZipBackupEngine.writeZipV3(out, journal, diary, mediaRoot)
+                ZipBackupEngine.writeZipV3(out, journal, diary, mediaRoot, passphrase)
             }
             // Rotate local backups — keep latest 3 days
             backupDir.listFiles { f -> f.name.startsWith("nouri-daily-") && f.name.endsWith(".zip") }
@@ -637,8 +678,6 @@ class DailyBackupWorker(
             Result.success()
         } catch (_: Exception) {
             Result.retry()
-        } finally {
-            db.close()
         }
     }
 }

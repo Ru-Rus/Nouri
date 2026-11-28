@@ -1,6 +1,7 @@
 package com.nouri.app
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -11,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -138,20 +140,33 @@ internal fun BackupPanel(vm: NouriViewModel, canExport: Boolean = true) {
         }
     }
 
+    var hasPassphrase by remember { mutableStateOf(SecureKeyVault.hasBackupPassphrase(context)) }
+    var passphraseInput by remember { mutableStateOf("") }
+    var lockedUri by remember { mutableStateOf<Uri?>(null) }
+    var unlockInput by remember { mutableStateOf("") }
+
     val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             busy = true
             safetyCopy = false
             try {
+                val savedPass = SecureKeyVault.loadBackupPassphrase(context)
                 pending = withContext(Dispatchers.IO) {
                     requireNotNull(context.contentResolver.openInputStream(uri)).use { stream ->
-                        ZipBackupEngine.readBackupStream(stream)
+                        ZipBackupEngine.readBackupStream(stream, savedPass)
                     }
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                message = e.message?.takeIf { it.startsWith("Unsupported backup version") }
-                    ?: "Could not read this backup. Choose a valid Nouri ZIP v3 or JSON backup. Your journal has not changed."
+                val msg = e.message.orEmpty()
+                if (msg.contains("passphrase", ignoreCase = true)) {
+                    lockedUri = uri
+                    unlockInput = ""
+                    message = "This backup is encrypted. Enter its passphrase to unlock."
+                } else {
+                    message = msg.takeIf { it.startsWith("Unsupported backup version") }
+                        ?: "Could not read this backup. Choose a valid Nouri ZIP v3 or JSON backup. Your journal has not changed."
+                }
             } finally { busy = false }
         }
     }
@@ -160,7 +175,8 @@ internal fun BackupPanel(vm: NouriViewModel, canExport: Boolean = true) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Backup & Google Drive (Open ZIP v3)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Unzip anywhere to find human-readable journal.json, standard WebP dish cutouts/tables/stamps, and CSV analytics. Fully backward-compatible with v1/v2 JSON backups.",
+                if (hasPassphrase) "AES-256-GCM passphrase encryption is ON for ZIP v3 exports, daily local backups, and Google Drive sync."
+                else "By default, backups are unencrypted open ZIP v3 / JSON archives so you can unzip journal.json, WebP photos, and CSVs anywhere. Set an optional passphrase below to encrypt ZIP backups with AES-256-GCM.",
                 style = MaterialTheme.typography.bodySmall
             )
             if (canExport) {
@@ -168,7 +184,41 @@ internal fun BackupPanel(vm: NouriViewModel, canExport: Boolean = true) {
                     enabled = !busy && pending == null,
                     onClick = { exportZip.launch("nouri-backup-${LocalDate.now()}.zip") },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Export full ZIP v3 archive (JSON + WebP + CSV)") }
+                ) { Text(if (hasPassphrase) "Export encrypted ZIP v3 archive" else "Export full ZIP v3 archive (JSON + WebP + CSV)") }
+
+                // Optional AES-256-GCM Backup Passphrase (M-3)
+                Text("Backup encryption (optional AES-256-GCM)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = passphraseInput,
+                    onValueChange = { passphraseInput = it },
+                    label = { Text(if (hasPassphrase) "New backup passphrase (currently encrypted)" else "Set optional backup passphrase") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = !busy && passphraseInput.trim().isNotEmpty(),
+                        onClick = {
+                            val ok = SecureKeyVault.saveBackupPassphrase(context, passphraseInput)
+                            hasPassphrase = SecureKeyVault.hasBackupPassphrase(context)
+                            passphraseInput = ""
+                            message = if (ok) "Backup passphrase saved in Android Keystore. Future ZIP exports and Drive syncs will be encrypted."
+                            else "Could not store passphrase in Keystore on this device."
+                        }
+                    ) { Text(if (hasPassphrase) "Update passphrase" else "Enable encryption") }
+                    if (hasPassphrase) {
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                SecureKeyVault.saveBackupPassphrase(context, "")
+                                hasPassphrase = false
+                                passphraseInput = ""
+                                message = "Backup encryption turned off. Future ZIP exports will be unencrypted."
+                            }
+                        ) { Text("Turn off") }
+                    }
+                }
 
                 // Daily Automatic Local Backup (WorkManager)
                 Row(
@@ -278,6 +328,53 @@ internal fun BackupPanel(vm: NouriViewModel, canExport: Boolean = true) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
+    }
+
+    lockedUri?.let { uriToUnlock ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) lockedUri = null },
+            title = { Text("Unlock encrypted backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the passphrase used when this backup was encrypted.")
+                    OutlinedTextField(
+                        value = unlockInput,
+                        onValueChange = { unlockInput = it },
+                        label = { Text("Backup passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && unlockInput.trim().isNotEmpty(),
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                val pass = unlockInput
+                                pending = withContext(Dispatchers.IO) {
+                                    requireNotNull(context.contentResolver.openInputStream(uriToUnlock)).use { stream ->
+                                        ZipBackupEngine.readBackupStream(stream, pass)
+                                    }
+                                }
+                                lockedUri = null
+                                unlockInput = ""
+                                message = null
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) {
+                                message = "Incorrect passphrase or corrupted backup. Your journal has not changed."
+                            } finally { busy = false }
+                        }
+                    }
+                ) { Text("Unlock") }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { lockedUri = null; unlockInput = "" }) { Text("Cancel") }
+            }
+        )
     }
 
     pending?.let { fullBackup ->

@@ -367,6 +367,22 @@ val migration3To4 = object : Migration(3, 4) {
 abstract class NouriDatabase : RoomDatabase() {
     abstract fun dao(): NouriDao
     abstract fun diaryDao(): DiaryDao
+
+    companion object {
+        @Volatile
+        private var instance: NouriDatabase? = null
+
+        fun getInstance(context: android.content.Context): NouriDatabase =
+            instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    NouriDatabase::class.java,
+                    "nouri.db"
+                ).addMigrations(migration1To2, migration2To3, migration3To4)
+                    .build()
+                    .also { instance = it }
+            }
+    }
 }
 
 data class AppState(val loading: Boolean = true, val profile: Profile? = null,
@@ -442,8 +458,7 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         onDone()
     }
     val mediaVault = MediaVault(application)
-    private val database = Room.databaseBuilder(application, NouriDatabase::class.java, "nouri.db")
-        .addMigrations(migration1To2, migration2To3, migration3To4).build()
+    private val database = NouriDatabase.getInstance(application)
     private val dao = database.dao()
     internal val diaryDao = database.diaryDao()
     private val reload = MutableStateFlow(0)
@@ -475,11 +490,14 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun exportJournal(): String = encodeBackup(dao.snapshot())
     suspend fun exportCsv(): String = journalCsv(dao.backupEntries())
     suspend fun exportDiningDiaryCsv(): String = ZipBackupEngine.diningDiaryCsv(diaryDao.snapshotDiary())
-    suspend fun exportZipV3(outputStream: java.io.OutputStream): Int = withContext(Dispatchers.IO) {
+    suspend fun exportZipV3(
+        outputStream: java.io.OutputStream,
+        passphrase: String? = SecureKeyVault.loadBackupPassphrase(getApplication())
+    ): Int = withContext(Dispatchers.IO) {
         val journal = dao.snapshot()
         val diary = diaryDao.snapshotDiary()
         val mediaRoot = java.io.File(getApplication<Application>().filesDir, "media")
-        ZipBackupEngine.writeZipV3(outputStream, journal, diary, mediaRoot)
+        ZipBackupEngine.writeZipV3(outputStream, journal, diary, mediaRoot, passphrase)
     }
     // Restoring the first profile removes onboarding from composition. Keep the committed
     // operation and its cleanup alive in the ViewModel instead of the outgoing screen scope.
@@ -894,11 +912,15 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
                 getApplication<Application>().cacheDir.resolve("meal_photos").listFiles()?.forEach {
                     check(!it.exists() || it.delete())
                 }
+                // Backups, Drive grant, BYOK keys, widget snapshot, map tiles (audit H-1).
+                check(PrivateDataWiper.wipeAuxiliaryData(getApplication())) { "Some auxiliary private data could not be removed." }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { error.value = "Your journal was deleted, but some private photo/draft cleanup failed. Retry Delete all local data to finish cleanup." }
     }
-    override fun onCleared() { database.close() }
+    override fun onCleared() {
+        super.onCleared()
+    }
 }
 
 fun validNumber(value: String, min: Double, max: Double): Boolean =

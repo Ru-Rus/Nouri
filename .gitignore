@@ -39,3 +39,6 @@ signing.properties
 # Operating system metadata
 .DS_Store
 Thumbs.db
+
+# Private security audit notes (keep local, never publish)
+/SECURITY_AUDIT.md
