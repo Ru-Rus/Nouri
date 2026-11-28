@@ -251,6 +251,11 @@ object WidgetStore {
     private const val KEY_TABLE_WINDOW_JAR = "table_window_jar_id"
     private const val KEY_CRAVING_INDEX = "craving_shuffle_idx"
 
+    /** Wipes the cached widget snapshot (dish names, photo paths) used on the home screen. */
+    fun clearAll(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
+    }
+
     fun loadSnapshot(context: Context): WidgetSnapshot {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SNAPSHOT, null)
         return WidgetSnapshotEngine.decode(raw)

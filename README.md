@@ -75,7 +75,9 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`. Keep the same application ID a
 
 ## Data and privacy
 
-Profile, custom foods and confirmed meal nutrition are stored locally with Room. Calorie/macro targets are optional; the manual journal works offline. Photo handoff is explicit: Android opens a chooser and you decide what to send in the receiving app. Nouri makes no photo-analysis network requests. Shared/captured photo copies remain temporarily in app cache; old copies are cleaned when taking another photo. Delete-all-local-data clears the journal and photo cache. Your original gallery photos are never deleted.
+Profile, custom foods and confirmed meal nutrition are stored locally with Room. Calorie/macro targets are optional; the manual journal works offline. Photo handoff is explicit: Android opens a chooser and you decide what to send in the receiving app. Nouri makes no photo-analysis network requests. Shared/captured photo copies remain temporarily in app cache; old copies are cleaned when taking another photo. Delete-all-local-data clears the journal, private media, photo cache, local daily backup ZIPs, the scheduled daily backup and its Google Drive grant, encrypted AI keys, the widget snapshot and cached map tiles. Your original gallery photos are never deleted.
+
+ZIP v3 backups, daily local backups and Google Drive sync support **optional AES-256-GCM passphrase encryption** (PBKDF2-HMAC-SHA256, 310,000 iterations, passphrase stored in Android Keystore); plain ZIP/JSON exports remain unencrypted unless you enable a backup passphrase. The Food Map uses a private offline cartographic grid by default and only downloads OpenStreetMap tiles over HTTPS if you explicitly opt in.
 
 External chat services receive anything you choose to send to them under their own privacy settings. Deleting local Nouri data does not delete those chats, photos or their clipboard copies. Nouri only reads the clipboard when you tap Paste. It writes the prompt when you tap Copy or Share. Android manages clipboard retention.
 
@@ -97,4 +99,12 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w com.nouri.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Tests cover numeric validation, portions, barcode values, reply parsing, invalid replies, saved-state restoration, photo metadata removal, sharing permissions, onboarding, Room persistence and migration. Real third-party chat sending/response quality is a manual check: tests never send your photos or messages to a chat service. See ROADMAP.md for device validation status.
+Tests cover numeric validation, portions, barcode values, reply parsing, invalid replies, saved-state restoration, photo metadata removal, sharing permissions, onboarding, Room persistence and migration. Real third-party chat sending/response quality is a manual check: tests never send your photos or messages to a chat service.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) to report vulnerabilities privately.
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).

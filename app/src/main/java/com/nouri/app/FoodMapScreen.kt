@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.core.content.edit
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -57,10 +58,17 @@ private val ValueGreen = Color(0xFF1F6356)
 private val PaperMapBg: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainer
 
 /** Lightweight offline-first disk+LRU memory tile cache for OpenStreetMap tiles (zero API keys, graceful airplane-mode fallback). */
-private object OsmTileCache {
+internal object OsmTileCache {
     private val memory = object : android.util.LruCache<String, Bitmap>(8 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int =
             (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
+
+    /** Tile coordinates roughly reveal where the user eats — wiped by "Delete all local data". */
+    fun clear(context: Context): Boolean {
+        memory.evictAll()
+        val dir = File(context.cacheDir, "map_tiles")
+        return !dir.exists() || dir.deleteRecursively()
     }
 
     suspend fun loadTile(context: Context, z: Int, x: Int, y: Int): Bitmap? {
@@ -80,11 +88,12 @@ private object OsmTileCache {
                     val conn = (URL("https://tile.openstreetmap.org/$z/$wrappedX/$y.png").openConnection() as HttpURLConnection).apply {
                         connectTimeout = 4000
                         readTimeout = 4000
-                        setRequestProperty("User-Agent", "NouriFoodDiary/1.0 (Android)")
+                        setRequestProperty("User-Agent", "NouriFoodDiary/${BuildConfig.VERSION_NAME} (Android) ${NetIo.USER_AGENT_SUFFIX}")
+                        instanceFollowRedirects = false
                     }
                     try {
                         if (conn.responseCode == 200) {
-                            val bytes = conn.inputStream.use { it.readBytes() }
+                            val bytes = conn.inputStream.use { NetIo.readBoundedBytes(it, NetIo.MAX_MAP_TILE_BYTES) }
                             if (bytes.size > 100) {
                                 file.writeBytes(bytes)
                                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { memory.put(key, it) }
@@ -132,6 +141,10 @@ fun FoodMapScreen(
     var droppingWishlistMode by remember { mutableStateOf(false) }
     var pendingWishlistCoords by remember { mutableStateOf<Pair<Double, Double>?>(null) }
 
+    val diaryPrefs = remember { context.getSharedPreferences("diary_prefs", Context.MODE_PRIVATE) }
+    var osmTilesEnabled by remember { mutableStateOf(diaryPrefs.getBoolean("osm_online_tiles", false)) }
+    var showTilePrivacyDialog by remember { mutableStateOf(false) }
+
     val zoomInt = zoomFloat.roundToInt().coerceIn(2, 17)
     val tileSizePx = 256f
     val (centerTileX, centerTileY) = remember(centerLat, centerLon, zoomInt) {
@@ -156,12 +169,24 @@ fun FoodMapScreen(
                     Text("Food Map", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     val wishCount = pins.count { it.isWishlist }
                     Text(
-                        "${pins.size} pinned · $wishCount wishlist · offline ready",
+                        "${pins.size} pinned · $wishCount wishlist · ${if (osmTilesEnabled) "OSM tiles on" else "offline grid (private)"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = osmTilesEnabled,
+                        onClick = {
+                            if (osmTilesEnabled) {
+                                osmTilesEnabled = false
+                                diaryPrefs.edit { putBoolean("osm_online_tiles", false) }
+                            } else {
+                                showTilePrivacyDialog = true
+                            }
+                        },
+                        label = { Text(if (osmTilesEnabled) "OSM tiles: ON" else "Enable map tiles") }
+                    )
                     FilterChip(
                         selected = droppingWishlistMode,
                         onClick = { droppingWishlistMode = !droppingWishlistMode },
@@ -183,6 +208,30 @@ fun FoodMapScreen(
                     )
                 }
             }
+        }
+
+        if (showTilePrivacyDialog) {
+            AlertDialog(
+                onDismissRequest = { showTilePrivacyDialog = false },
+                title = { Text("Enable OpenStreetMap tiles?") },
+                text = {
+                    Text(
+                        "Loading street map tiles connects to tile.openstreetmap.org over HTTPS and requests tile coordinates for the map area you are viewing. You can turn this off at any time to use the private offline cartographic grid."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            osmTilesEnabled = true
+                            diaryPrefs.edit { putBoolean("osm_online_tiles", true) }
+                            showTilePrivacyDialog = false
+                        }
+                    ) { Text("Enable online tiles") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showTilePrivacyDialog = false }) { Text("Stay offline") }
+                }
+            )
         }
 
         // Interactive Pan/Zoom Map Viewport
@@ -237,29 +286,31 @@ fun FoodMapScreen(
                 }
             }
 
-            // Slippy OSM Tiles Layer (online cached, graceful no-op in airplane mode)
+            // Slippy OSM Tiles Layer (opt-in online cached, graceful no-op in airplane mode)
             if (viewportSize.width > 0 && viewportSize.height > 0) {
-                val halfCols = (viewportSize.width / tileSizePx / 2f).toInt() + 1
-                val halfRows = (viewportSize.height / tileSizePx / 2f).toInt() + 1
-                val baseTileX = floor(centerTileX).toInt()
-                val baseTileY = floor(centerTileY).toInt()
+                if (osmTilesEnabled) {
+                    val halfCols = (viewportSize.width / tileSizePx / 2f).toInt() + 1
+                    val halfRows = (viewportSize.height / tileSizePx / 2f).toInt() + 1
+                    val baseTileX = floor(centerTileX).toInt()
+                    val baseTileY = floor(centerTileY).toInt()
 
-                for (ty in (baseTileY - halfRows)..(baseTileY + halfRows)) {
-                    for (tx in (baseTileX - halfCols)..(baseTileX + halfCols)) {
-                        key(zoomInt, tx, ty) {
-                            val tileBitmap by produceState<Bitmap?>(initialValue = null, zoomInt, tx, ty) {
-                                value = OsmTileCache.loadTile(context, zoomInt, tx, ty)
-                            }
-                            tileBitmap?.let { bmp ->
-                                val screenX = viewportSize.width / 2f + (tx - centerTileX) * tileSizePx
-                                val screenY = viewportSize.height / 2f + (ty - centerTileY) * tileSizePx
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .offset { IntOffset(screenX.roundToInt(), screenY.roundToInt()) }
-                                        .size(with(androidx.compose.ui.platform.LocalDensity.current) { tileSizePx.toDp() })
-                                )
+                    for (ty in (baseTileY - halfRows)..(baseTileY + halfRows)) {
+                        for (tx in (baseTileX - halfCols)..(baseTileX + halfCols)) {
+                            key(zoomInt, tx, ty) {
+                                val tileBitmap by produceState<Bitmap?>(initialValue = null, zoomInt, tx, ty) {
+                                    value = OsmTileCache.loadTile(context, zoomInt, tx, ty)
+                                }
+                                tileBitmap?.let { bmp ->
+                                    val screenX = viewportSize.width / 2f + (tx - centerTileX) * tileSizePx
+                                    val screenY = viewportSize.height / 2f + (ty - centerTileY) * tileSizePx
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .offset { IntOffset(screenX.roundToInt(), screenY.roundToInt()) }
+                                            .size(with(androidx.compose.ui.platform.LocalDensity.current) { tileSizePx.toDp() })
+                                    )
+                                }
                             }
                         }
                     }

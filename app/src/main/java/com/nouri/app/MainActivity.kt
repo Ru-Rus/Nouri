@@ -43,9 +43,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (getSharedPreferences("diary_prefs", 0).getBoolean("hide_in_recents", false)) {
+            window.setFlags(
+                android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                android.view.WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
         val openReply = intent.getBooleanExtra("open_reply", false)
-        val widgetTarget = intent.getStringExtra("widget_target")
+        // MainActivity is exported: accept only known widget destinations from intent extras.
+        val widgetTarget = intent.getStringExtra("widget_target")?.takeIf { it in ALLOWED_WIDGET_TARGETS }
         setContent { NouriApp(openReply = openReply, initialWidgetTarget = widgetTarget) }
+    }
+
+    private companion object {
+        val ALLOWED_WIDGET_TARGETS = setOf("camera", "board", "collections", "wheel", "you")
     }
 }
 
@@ -710,7 +721,34 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false, initi
     } else Page {
         Title(profile.name)
         Text(profile.goal)
+        val context = LocalContext.current
+        val diaryPrefs = remember { context.getSharedPreferences("diary_prefs", 0) }
+        var hideInRecents by remember { mutableStateOf(diaryPrefs.getBoolean("hide_in_recents", false)) }
         Choices("Appearance", appearance, listOf("System", "Light", "Dark"), changeAppearance)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Hide diary in recent apps & screenshots", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Sets Android FLAG_SECURE so health and meal screens are blanked in the task switcher.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = hideInRecents,
+                onCheckedChange = { enabled ->
+                    hideInRecents = enabled
+                    diaryPrefs.edit { putBoolean("hide_in_recents", enabled) }
+                    (context as? android.app.Activity)?.window?.let { win ->
+                        if (enabled) win.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        else win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+            )
+        }
         LanguagePickerCard()
         Text("BMI: ${"%.1f".format(profile.weightKg / ((profile.heightCm / 100) * (profile.heightCm / 100)))} · using saved profile measurements")
         Panel { Text("Your personal journal"); Text("Meals and profile are stored locally. Photo sharing opens Android's chooser so you can send it to your chosen AI chat, then paste the reply here. No AI API key, backend or local AI model is needed. Barcode lookup sends the code to Open Food Facts. No ads or analytics. Deleting local data does not delete photos or conversations you sent to another app.") }

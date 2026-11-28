@@ -188,8 +188,63 @@ object SecureKeyVault {
         }.getOrNull()
     }
 
+    private const val BACKUP_PASSPHRASE_PREF_KEY = "enc_backup_passphrase_v1"
+
+    /** Presence check only — avoids decrypting the key into memory just to show UI state. */
     fun hasApiKey(context: Context, provider: ByokProvider): Boolean =
-        !loadApiKey(context, provider).isNullOrBlank()
+        !context.getSharedPreferences("nouri_ai_keys", Context.MODE_PRIVATE)
+            .getString(PREF_KEY_PREFIX + provider.id, null).isNullOrBlank()
+
+    /** Saves or clears the optional backup encryption passphrase in Android Keystore AES-256-GCM. */
+    fun saveBackupPassphrase(context: Context, rawPassphrase: String): Boolean =
+        saveEncryptedSecret(context, BACKUP_PASSPHRASE_PREF_KEY, rawPassphrase)
+
+    fun loadBackupPassphrase(context: Context): String? =
+        loadEncryptedSecret(context, BACKUP_PASSPHRASE_PREF_KEY)
+
+    fun hasBackupPassphrase(context: Context): Boolean =
+        !context.getSharedPreferences("nouri_ai_keys", Context.MODE_PRIVATE)
+            .getString(BACKUP_PASSPHRASE_PREF_KEY, null).isNullOrBlank()
+
+    private fun saveEncryptedSecret(context: Context, prefKey: String, rawSecret: String): Boolean {
+        val prefs = context.getSharedPreferences("nouri_ai_keys", Context.MODE_PRIVATE)
+        val trimmed = rawSecret.trim()
+        if (trimmed.isEmpty()) {
+            prefs.edit { remove(prefKey) }
+            return true
+        }
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            val iv = cipher.iv
+            val ct = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
+            val encoded = "${Base64.encodeToString(iv, Base64.NO_WRAP)}:${Base64.encodeToString(ct, Base64.NO_WRAP)}"
+            prefs.edit { putString(prefKey, encoded) }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun loadEncryptedSecret(context: Context, prefKey: String): String? {
+        val prefs = context.getSharedPreferences("nouri_ai_keys", Context.MODE_PRIVATE)
+        val stored = prefs.getString(prefKey, null) ?: return null
+        val parts = stored.split(":")
+        if (parts.size != 2) return null
+        return runCatching {
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val ct = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    /** Removes every stored BYOK ciphertext and destroys the Keystore wrapping key. */
+    fun eraseAll(context: Context) {
+        context.getSharedPreferences("nouri_ai_keys", Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        runCatching {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+        }
+    }
 }
 
 data class DishReadResult(
@@ -937,7 +992,8 @@ object ByokAiClient {
     }
 
     private fun callGemini(apiKey: String, prompt: String, images: List<String>): String {
-        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${ByokProvider.GEMINI.defaultModel}:generateContent?key=$apiKey")
+        // The key travels in the x-goog-api-key header, never in the URL (URLs leak into logs).
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${ByokProvider.GEMINI.defaultModel}:generateContent")
         val parts = JSONArray().apply {
             put(JSONObject().put("text", prompt))
             images.take(6).forEach { b64 ->
@@ -945,7 +1001,7 @@ object ByokAiClient {
             }
         }
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", parts)))
-        val raw = postJson(url, body.toString(), emptyMap())
+        val raw = postJson(url, body.toString(), mapOf("x-goog-api-key" to apiKey))
         return JSONObject(raw)
             .getJSONArray("candidates")
             .getJSONObject(0)
@@ -1015,6 +1071,8 @@ object ByokAiClient {
             connectTimeout = 15_000
             readTimeout = 20_000
             doOutput = true
+            // Never let a redirect re-send a key-bearing request to another location.
+            instanceFollowRedirects = false
             setRequestProperty("Content-Type", "application/json")
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
         }
@@ -1022,7 +1080,8 @@ object ByokAiClient {
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            // Bounded read: an unbounded body could exhaust the heap (OOM).
+            val responseText = stream?.use { NetIo.readBoundedText(it, NetIo.MAX_AI_RESPONSE_BYTES) }.orEmpty()
             check(code in 200..299) { "Provider returned HTTP $code" }
             responseText
         } finally {
