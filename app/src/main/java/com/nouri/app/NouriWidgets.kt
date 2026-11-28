@@ -297,14 +297,7 @@ object WidgetStore {
     internal fun decodeWidgetBitmap(context: Context, relativePath: String?, maxDim: Int = 144): Bitmap? {
         if (relativePath.isNullOrBlank()) return null
         val file = File(File(context.filesDir, "media"), relativePath)
-        if (!file.exists()) return null
-        return runCatching {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, opts)
-            var sample = 1
-            while ((opts.outWidth / sample) > maxDim * 2 || (opts.outHeight / sample) > maxDim * 2) sample *= 2
-            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
-        }.getOrNull()
+        return BitmapMemoryPool.decodeDownsampled(file, maxDim)
     }
 }
 

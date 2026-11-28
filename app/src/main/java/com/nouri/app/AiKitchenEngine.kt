@@ -8,6 +8,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
+import androidx.core.graphics.scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -360,18 +361,13 @@ object AiKitchenEngine {
     }
 
     private fun encodeDownscaledCutoutBase64(file: File, maxDim: Int): String? = runCatching {
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, opts)
-        val rawW = opts.outWidth.coerceAtLeast(1)
-        val rawH = opts.outHeight.coerceAtLeast(1)
-        var sample = 1
-        while ((rawW / sample) > maxDim * 2 || (rawH / sample) > maxDim * 2) sample *= 2
-        val bmp = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: return null
+        val bmp = BitmapMemoryPool.decodeDownsampled(file, maxDim) ?: return null
         val scale = minOf(maxDim.toFloat() / bmp.width, maxDim.toFloat() / bmp.height, 1f)
         val scaled = if (scale < 1f) {
-            Bitmap.createScaledBitmap(bmp, (bmp.width * scale).roundToInt().coerceAtLeast(1), (bmp.height * scale).roundToInt().coerceAtLeast(1), true)
-                .also { if (it !== bmp) bmp.recycle() }
+            bmp.scale(
+                (bmp.width * scale).roundToInt().coerceAtLeast(1),
+                (bmp.height * scale).roundToInt().coerceAtLeast(1)
+            ).also { if (it !== bmp) bmp.recycle() }
         } else bmp
         val baos = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, 76, baos)

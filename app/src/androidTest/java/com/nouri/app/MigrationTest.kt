@@ -74,4 +74,29 @@ class MigrationTest {
             }
         }
     }
+
+    @Test fun fullChainMigrationOneToFourPreservesUserMealsAndSupportsVisualDiary() {
+        helper.createDatabase("migration-chain-1-4", 1).apply {
+            execSQL("INSERT INTO profile (id,name,age,heightCm,weightKg,activity,goal,preferences,trackCalories,calories,protein,carbs,fat) VALUES (1,'Ruru',29,170,65,'Moderate','Awareness','',0,2000,100,230,67)")
+            execSQL("INSERT INTO foods (id,name,serving,calories,protein,carbs,fat) VALUES (1,'Oats','1 bowl',300,10,50,6)")
+            execSQL("INSERT INTO entries (id,date,name,serving,calories,protein,carbs,fat,servings,meal) VALUES (1,'2026-09-01','Oats','1 bowl',300,10,50,6,1,'Breakfast')")
+            close()
+        }
+        helper.runMigrationsAndValidate("migration-chain-1-4", 4, true, migration1To2, migration2To3, migration3To4).use { db ->
+            db.query("SELECT name,source FROM entries WHERE id=1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Oats", c.getString(0))
+                assertEquals("User supplied", c.getString(1))
+            }
+            db.query("SELECT favorite FROM foods WHERE id=1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(0, c.getInt(0))
+            }
+            db.execSQL("INSERT INTO places (id,name,status,createdAt) VALUES (1,'Corner Cafe','WANT_TO_TRY',2000)")
+            db.query("SELECT status FROM places WHERE id=1").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("WANT_TO_TRY", c.getString(0))
+            }
+        }
+    }
 }

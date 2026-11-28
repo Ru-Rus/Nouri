@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">Zeigt ein Lieblingsgericht auf dem Startbildschirm mit Mischen-Taste.</string>
     <string name="widget_save_wall_label">Gerichtewand</string>
     <string name="widget_save_wall_desc">Dekorative Stickerwand deiner zuletzt gespeicherten Gerichte.</string>
-    <string name="nav_board">Board</string>
-    <string name="nav_tools">Werkzeuge</string>
-    <string name="nav_widgets">Widgets</string>
-    <string name="action_snap_table">Tisch knipsen</string>
-    <string name="backup_title">Backup &amp; Google Drive</string>
 </resources>

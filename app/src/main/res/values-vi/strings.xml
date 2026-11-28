@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">Gợi ý món yêu thích ngay trên Màn hình chính với nút trộn.</string>
     <string name="widget_save_wall_label">Tường Món Lưu</string>
     <string name="widget_save_wall_desc">Bộ sưu tập hình cắt món ăn gần đây của bạn.</string>
-    <string name="nav_board">Bảng</string>
-    <string name="nav_tools">Công cụ</string>
-    <string name="nav_widgets">Tiện ích</string>
-    <string name="action_snap_table">Chụp Bàn</string>
-    <string name="backup_title">Sao lưu &amp; Google Drive</string>
 </resources>

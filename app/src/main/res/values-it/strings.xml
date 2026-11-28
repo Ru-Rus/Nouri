@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">Pesca un piatto preferito nella schermata Home con pulsante casuale.</string>
     <string name="widget_save_wall_label">Muro dei Piatti</string>
     <string name="widget_save_wall_desc">Muro decorativo con gli adesivi dei tuoi ultimi piatti.</string>
-    <string name="nav_board">Bacheca</string>
-    <string name="nav_tools">Strumenti</string>
-    <string name="nav_widgets">Widget</string>
-    <string name="action_snap_table">Scatta Tavola</string>
-    <string name="backup_title">Backup e Google Drive</string>
 </resources>

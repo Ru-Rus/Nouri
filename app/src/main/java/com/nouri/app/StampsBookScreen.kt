@@ -737,7 +737,7 @@ private suspend fun shareStampStoryCard(
     runCatching {
         val w = 1080
         val h = 1350
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = androidx.core.graphics.createBitmap(w, h)
         val canvas = android.graphics.Canvas(bmp)
         canvas.drawColor(android.graphics.Color.rgb(250, 248, 243))
 

@@ -604,6 +604,8 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun deleteDishSave(dish: DishSaveEntity, onDeleted: () -> Unit = {}) = write {
         diaryDao.deleteDish(dish)
+        val referenced = diaryDao.allReferencedMediaPaths()
+        withContext(Dispatchers.IO) { mediaVault.pruneOrphans(referenced) }
         onDeleted()
     }
     fun updateMoment(moment: MomentEntity, companionIds: List<Long>? = null, onSaved: () -> Unit = {}) = write {
@@ -613,7 +615,15 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun deleteMoment(moment: MomentEntity, onDeleted: () -> Unit = {}) = write {
         diaryDao.deleteMoment(moment)
+        val referenced = diaryDao.allReferencedMediaPaths()
+        withContext(Dispatchers.IO) { mediaVault.pruneOrphans(referenced) }
         onDeleted()
+    }
+    fun pruneUnusedMedia(onDone: (Int) -> Unit = {}) = write {
+        val referenced = diaryDao.allReferencedMediaPaths()
+        val removed = withContext(Dispatchers.IO) { mediaVault.pruneOrphans(referenced) }
+        BitmapMemoryPool.clear()
+        onDone(removed)
     }
     fun assignPlaceToMoment(moment: MomentEntity, placeId: Long?, newPlaceName: String? = null, onDone: () -> Unit = {}) = write {
         val resolvedId = when {

@@ -581,7 +581,8 @@ private fun renderStudioCollageBitmap(
     moment: MomentFull,
     config: StudioCanvasConfig,
     mediaVault: MediaVault,
-    animPhase: Float = 0f
+    animPhase: Float = 0f,
+    predecodedDishes: Map<Long, Bitmap>? = null
 ): Bitmap {
     val w = config.aspect.widthPx
     val h = config.aspect.heightPx
@@ -594,16 +595,17 @@ private fun renderStudioCollageBitmap(
 
     moment.dishes.forEachIndexed { idx, dFull ->
         val pos = positions.getOrNull(idx) ?: Triple(0.5f, 0.5f, 1f)
-        val file = mediaVault.resolve(dFull.dish.cutoutPath ?: dFull.dish.thumbnailPath)
-        val dishBmp = file?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
+        val cachedBmp = predecodedDishes?.get(dFull.dish.id)
+        val dishBmp = cachedBmp ?: mediaVault.resolve(dFull.dish.cutoutPath ?: dFull.dish.thumbnailPath)
+            ?.let { BitmapMemoryPool.decodeDownsampled(it, maxDim = 640) }
         val bobY = sin((animPhase * 2.0 * PI) + idx * 0.9).toFloat() * 18f
         val sizePx = (minOf(w, h) * 0.34f * pos.third)
         val cx = pos.first * w
         val cy = pos.second * h + bobY
-        if (dishBmp != null) {
+        if (dishBmp != null && !dishBmp.isRecycled) {
             val dest = RectF(cx - sizePx / 2f, cy - sizePx / 2f, cx + sizePx / 2f, cy + sizePx / 2f)
             canvas.drawBitmap(dishBmp, null, dest, paint)
-            dishBmp.recycle()
+            if (cachedBmp == null) dishBmp.recycle()
         }
     }
 
@@ -730,6 +732,7 @@ private suspend fun shareBitmapPng(context: Context, bmp: Bitmap, prefix: String
 /**
  * Renders a 6-second looping MP4 (24 fps, 144 frames) of gently bobbing die-cut dishes
  * via Android's built-in MediaCodec + MediaMuxer (zero FFmpeg bloat).
+ * Pre-decodes every dish cutout once downsampled for fast, OOM-safe encoding.
  */
 private suspend fun exportLoopingSixSecondMp4(
     context: Context,
@@ -757,6 +760,14 @@ private suspend fun exportLoopingSixSecondMp4(
         var trackIndex = -1
         var muxerStarted = false
 
+        val predecoded = LinkedHashMap<Long, Bitmap>()
+        moment.dishes.forEach { df ->
+            val f = mediaVault.resolve(df.dish.cutoutPath ?: df.dish.thumbnailPath)
+            if (f != null) {
+                BitmapMemoryPool.decodeDownsampled(f, maxDim = 480)?.let { predecoded[df.dish.id] = it }
+            }
+        }
+
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = codec.createInputSurface()
@@ -766,7 +777,7 @@ private suspend fun exportLoopingSixSecondMp4(
 
             for (frame in 0 until totalFrames) {
                 val phase = frame.toFloat() / totalFrames.toFloat()
-                val frameBmp = renderStudioCollageBitmap(moment, videoConfig, mediaVault, animPhase = phase)
+                val frameBmp = renderStudioCollageBitmap(moment, videoConfig, mediaVault, animPhase = phase, predecodedDishes = predecoded)
                 val canvas = surface.lockCanvas(null)
                 try {
                     canvas.drawBitmap(frameBmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), null)
@@ -779,6 +790,8 @@ private suspend fun exportLoopingSixSecondMp4(
             codec.signalEndOfInputStream()
             drainEncoder(codec, muxer, bufferInfo, endOfStream = true, trackIndexRef = { trackIndex }, setTrack = { trackIndex = it }, isStarted = { muxerStarted }, setStarted = { muxerStarted = it })
         } finally {
+            predecoded.values.forEach { if (!it.isRecycled) it.recycle() }
+            predecoded.clear()
             runCatching { codec.stop() }
             runCatching { codec.release() }
             if (muxerStarted) runCatching { muxer.stop() }

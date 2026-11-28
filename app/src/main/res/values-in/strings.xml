@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">Menampilkan hidangan favorit langsung di layar utama dengan tombol acak.</string>
     <string name="widget_save_wall_label">Dinding Simpanan</string>
     <string name="widget_save_wall_desc">Tumpukan stiker makanan terbaru yang kamu simpan.</string>
-    <string name="nav_board">Papan</string>
-    <string name="nav_tools">Alat</string>
-    <string name="nav_widgets">Widget</string>
-    <string name="action_snap_table">Foto Meja</string>
-    <string name="backup_title">Cadangan &amp; Google Drive</string>
 </resources>

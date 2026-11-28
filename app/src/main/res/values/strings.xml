@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">Deals a favorite dish right on your Home Screen with a shuffle button.</string>
     <string name="widget_save_wall_label">Save Wall</string>
     <string name="widget_save_wall_desc">Decorative cutout pile of your recent food saves.</string>
-    <string name="nav_board">Board</string>
-    <string name="nav_tools">Tools</string>
-    <string name="nav_widgets">Widgets</string>
-    <string name="action_snap_table">Snap Table</string>
-    <string name="backup_title">Backup &amp; Google Drive</string>
 </resources>
