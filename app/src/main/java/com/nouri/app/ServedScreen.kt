@@ -1,7 +1,7 @@
 package com.nouri.app
 
+import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -14,22 +14,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
 /**
  * PlateDiary "Served" Full-Screen Tap-Through Month & Year Story Viewer:
  * 6 curated story pages (Cover, Dish of the Period, Regular & New Places,
- * Across the Table, Table Personality, and Letter from the Month/Year).
+ * Across the Table, Table Personality, and Letter from the Month/Year)
+ * plus optional consent-gated AI Letter cached offline once generated.
  */
 @Composable
 fun ServedScreen(vm: NouriViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val diaryPrefs = remember { context.getSharedPreferences("diary_prefs", Context.MODE_PRIVATE) }
+    val consentStore = remember { AiConsentStore(diaryPrefs) }
     val moments by vm.moments.collectAsStateWithLifecycle()
 
     var yearMode by rememberSaveable { mutableStateOf(false) }
@@ -40,6 +47,31 @@ fun ServedScreen(vm: NouriViewModel) {
     val story = remember(moments, yearMode, month, year) {
         if (yearMode) ServedEngine.buildYearStory(moments, year)
         else ServedEngine.buildMonthStory(moments, month)
+    }
+    val periodKey = remember(yearMode, month, year) { if (yearMode) "Y_$year" else "M_$month" }
+    var cachedAiLetter by remember(periodKey) { mutableStateOf(consentStore.cachedServedLetter(periodKey)) }
+    var writingAiLetter by remember { mutableStateOf(false) }
+    var showLetterConsent by remember { mutableStateOf(false) }
+
+    fun generateAiLetter() {
+        scope.launch {
+            writingAiLetter = true
+            try {
+                val localLetter = AiKitchenEngine.composeServedAiLetterOnDevice(story)
+                val finalLetter = if (consentStore.backendMode() == AiBackendMode.BYOK_API) {
+                    val provider = consentStore.byokProvider()
+                    val key = SecureKeyVault.loadApiKey(context, provider)
+                    if (!key.isNullOrBlank()) {
+                        ByokAiClient.callTextOrCutouts(provider, key, AiKitchenEngine.buildServedLetterPrompt(story))
+                            .getOrDefault(localLetter)
+                    } else localLetter
+                } else localLetter
+                consentStore.saveServedLetter(periodKey, finalLetter)
+                cachedAiLetter = finalLetter
+            } finally {
+                writingAiLetter = false
+            }
+        }
     }
 
     val slideCount = 6
@@ -212,12 +244,29 @@ fun ServedScreen(vm: NouriViewModel) {
                             Text("A LETTER FROM ${story.periodLabel.uppercase()}", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelLarge)
                             Spacer(Modifier.height(16.dp))
                             Text(
-                                story.letter,
+                                cachedAiLetter ?: story.letter,
                                 color = Color.White,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontStyle = FontStyle.Italic,
                                 textAlign = TextAlign.Center
                             )
+                            Spacer(Modifier.height(16.dp))
+                            OutlinedButton(
+                                enabled = !writingAiLetter,
+                                onClick = {
+                                    if (consentStore.hasConsent(AiFeature.SERVED_LETTER)) generateAiLetter()
+                                    else showLetterConsent = true
+                                },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                            ) {
+                                Text(
+                                    when {
+                                        writingAiLetter -> "Writing letter…"
+                                        cachedAiLetter != null -> "Rewrite AI letter (cached offline)"
+                                        else -> "Write AI Kitchen letter"
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -237,5 +286,18 @@ fun ServedScreen(vm: NouriViewModel) {
                 }
             }
         }
+    }
+
+    if (showLetterConsent) {
+        AiConsentDialog(
+            feature = AiFeature.SERVED_LETTER,
+            backendMode = consentStore.backendMode(),
+            onDismiss = { showLetterConsent = false },
+            onAccept = {
+                consentStore.setConsent(AiFeature.SERVED_LETTER, true)
+                showLetterConsent = false
+                generateAiLetter()
+            }
+        )
     }
 }

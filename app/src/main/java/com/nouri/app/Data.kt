@@ -675,6 +675,30 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         diaryDao.deleteStudioDesign(design)
         onDeleted()
     }
+    fun applyReadTableResults(
+        moment: MomentFull,
+        results: List<DishReadResult>,
+        trackCalories: Boolean,
+        onDone: () -> Unit = {}
+    ) = write {
+        val byId = results.associateBy { it.dishId }
+        moment.dishes.forEach { df ->
+            val r = byId[df.dish.id] ?: return@forEach
+            val updated = AiKitchenEngine.applyReadResult(df.dish, r, trackCalories)
+            diaryDao.updateDish(updated)
+            val mergedTags = AiKitchenEngine.mergeSuggestedTags(df.tags.map { it.name }, r.tags)
+            if (mergedTags.isNotEmpty()) {
+                diaryDao.replaceDishTags(df.dish.id, mergedTags)
+            }
+        }
+        onDone()
+    }
+    fun updatePlaceHereAgainSummary(placeId: Long, summary: String, onDone: () -> Unit = {}) = write {
+        diaryDao.placeById(placeId)?.let { place ->
+            diaryDao.updatePlace(place.copy(hereAgainSummary = summary.trim()))
+        }
+        onDone()
+    }
     fun saveSplitBill(bill: MomentBillEntity, assignments: List<DishSplitAssignmentEntity>, onSaved: () -> Unit = {}) = write {
         diaryDao.saveSplitBill(bill, assignments)
         onSaved()

@@ -403,17 +403,30 @@ private fun CreateJarSheet(
     knownPlaces: List<String>,
     onSave: (CollectionEntity) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val consentStore = remember { AiConsentStore(context.getSharedPreferences("diary_prefs", android.content.Context.MODE_PRIVATE)) }
     var name by remember { mutableStateOf("") }
     var isSmart by remember { mutableStateOf(true) }
     var smartPrompt by remember { mutableStateOf("") }
+    var useAiFallback by remember { mutableStateOf(false) }
+    var showFallbackConsent by remember { mutableStateOf(false) }
     var lidColor by remember { mutableIntStateOf(JarLidColors.first()) }
 
-    val previewCount = remember(smartPrompt, moments, isSmart) {
-        if (!isSmart || smartPrompt.isBlank()) 0
+    val baseRule = remember(smartPrompt, isSmart) {
+        if (!isSmart || smartPrompt.isBlank()) SmartCollectionRule()
+        else SmartCollectionEngine.parsePrompt(smartPrompt, knownCompanions = knownCompanions, knownPlacesAndCities = knownPlaces)
+    }
+    val effectiveRule = remember(baseRule, useAiFallback, moments) {
+        if (!useAiFallback) baseRule
         else {
-            val rule = SmartCollectionEngine.parsePrompt(smartPrompt, knownCompanions = knownCompanions, knownPlacesAndCities = knownPlaces)
-            SmartCollectionEngine.evaluate(rule, moments).size
+            val tags = moments.flatMap { m -> m.dishes.flatMap { d -> d.tags.map { it.name } } }.distinct()
+            val cuisines = moments.flatMap { m -> m.dishes.map { it.dish.cuisine } }.filter { it.isNotBlank() }.distinct()
+            AiKitchenEngine.refineSmartRuleOnDevice(baseRule, tags, cuisines)
         }
+    }
+    val previewCount = remember(effectiveRule, moments, isSmart, smartPrompt) {
+        if (!isSmart || smartPrompt.isBlank()) 0
+        else SmartCollectionEngine.evaluate(effectiveRule, moments).size
     }
 
     Column(
@@ -439,17 +452,28 @@ private fun CreateJarSheet(
         if (isSmart) {
             OutlinedTextField(
                 value = smartPrompt,
-                onValueChange = { smartPrompt = it },
+                onValueChange = { smartPrompt = it; useAiFallback = false },
                 label = { Text("Type a sentence (parsed offline)") },
-                placeholder = { Text("e.g. 5 stars with Ana under $15") },
+                placeholder = { Text("e.g. 5 stars with Ana under \$15") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
-                "Matches $previewCount saves right now · supports stars, companions, places, months, \"under $15\", \"high protein\", \"home cooked\".",
+                "Matches $previewCount saves right now · supports stars, companions, places, months, \"under \$15\", \"high protein\", \"home cooked\".",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary
             )
+            if (baseRule.keywords.isNotEmpty() && !useAiFallback) {
+                OutlinedButton(
+                    onClick = {
+                        if (consentStore.hasConsent(AiFeature.SMART_COLLECTION)) useAiFallback = true
+                        else showFallbackConsent = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Interpret leftover words with AI Kitchen (${baseRule.keywords.joinToString(", ")})")
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             JarLidColors.forEach { c ->
@@ -466,11 +490,20 @@ private fun CreateJarSheet(
         Button(
             enabled = name.isNotBlank() && (!isSmart || smartPrompt.isNotBlank()),
             onClick = {
+                val refinedPrompt = if (useAiFallback) {
+                    buildList {
+                        add(smartPrompt.trim())
+                        if (effectiveRule.minRating != null && baseRule.minRating == null) add("${effectiveRule.minRating} stars")
+                        if (effectiveRule.favoritesOnly && !baseRule.favoritesOnly) add("favorite")
+                        if (effectiveRule.homeCookedFilter == true && baseRule.homeCookedFilter == null) add("home cooked")
+                        if (effectiveRule.category == DishCategory.DRINK && baseRule.category == null) add("drinks")
+                    }.joinToString(" ")
+                } else smartPrompt.trim()
                 onSave(
                     CollectionEntity(
                         name = name.trim(),
                         type = if (isSmart) CollectionType.SMART else CollectionType.MANUAL,
-                        smartPrompt = if (isSmart) smartPrompt.trim() else "",
+                        smartPrompt = if (isSmart) refinedPrompt else "",
                         autoJoin = isSmart,
                         jarColor = lidColor
                     )
@@ -479,5 +512,18 @@ private fun CreateJarSheet(
             modifier = Modifier.fillMaxWidth()
         ) { Text("Put jar on shelf") }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showFallbackConsent) {
+        AiConsentDialog(
+            feature = AiFeature.SMART_COLLECTION,
+            backendMode = consentStore.backendMode(),
+            onDismiss = { showFallbackConsent = false },
+            onAccept = {
+                consentStore.setConsent(AiFeature.SMART_COLLECTION, true)
+                showFallbackConsent = false
+                useAiFallback = true
+            }
+        )
     }
 }
