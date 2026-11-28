@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nouri</string>
+    <string name="widget_quick_snap_label">快速影枱</string>
+    <string name="widget_quick_snap_desc">一按即開 Nouri 離線餐枱相機。</string>
+    <string name="widget_table_window_label">餐枱視窗</string>
+    <string name="widget_table_window_desc">顯示最新一餐或你揀選嘅玻璃樽收藏。</string>
+    <string name="widget_memory_lane_label">滋味回憶</string>
+    <string name="widget_memory_lane_desc">重溫昔日美食記憶，優先顯示週年紀念。</string>
+    <string name="widget_craving_shuffle_label">隨機搵食</string>
+    <string name="widget_craving_shuffle_desc">喺主畫面直接抽心水菜式，仲有即時重抽掣。</string>
+    <string name="widget_save_wall_label">美食貼紙牆</string>
+    <string name="widget_save_wall_desc">將你最近儲存嘅美食退地貼紙鋪滿牆。</string>
+    <string name="nav_board">餐枱板</string>
+    <string name="nav_tools">工具</string>
+    <string name="nav_widgets">小工具</string>
+    <string name="action_snap_table">影低呢餐</string>
+    <string name="backup_title">備份同 Google 雲端硬碟</string>
+</resources>

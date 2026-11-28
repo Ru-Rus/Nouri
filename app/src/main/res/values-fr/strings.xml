@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nouri</string>
+    <string name="widget_quick_snap_label">Photo Rapide</string>
+    <string name="widget_quick_snap_desc">Un appui direct vers la caméra de table hors ligne de Nouri.</string>
+    <string name="widget_table_window_label">Fenêtre de Table</string>
+    <string name="widget_table_window_desc">Affiche votre dernière table ou un bocal de collection choisi.</string>
+    <string name="widget_memory_lane_label">Souvenirs</string>
+    <string name="widget_memory_lane_desc">Fait remonter vos anciens plats, anniversaires en priorité.</string>
+    <string name="widget_craving_shuffle_label">Envie au Hasard</string>
+    <string name="widget_craving_shuffle_desc">Propose un plat favori sur l\'écran d\'accueil avec bouton aléatoire.</string>
+    <string name="widget_save_wall_label">Mur de Plats</string>
+    <string name="widget_save_wall_desc">Mur décoratif de vos derniers plats détourés.</string>
+    <string name="nav_board">Tableau</string>
+    <string name="nav_tools">Outils</string>
+    <string name="nav_widgets">Widgets</string>
+    <string name="action_snap_table">Capturer</string>
+    <string name="backup_title">Sauvegarde et Google Drive</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nouri</string>
+    <string name="widget_quick_snap_label">Foto Rápida</string>
+    <string name="widget_quick_snap_desc">Um toque direto para a câmera de mesa offline do Nouri.</string>
+    <string name="widget_table_window_label">Janela da Mesa</string>
+    <string name="widget_table_window_desc">Mostra sua última mesa ou um pote de coleção escolhido.</string>
+    <string name="widget_memory_lane_label">Memórias</string>
+    <string name="widget_memory_lane_desc">Traz lembranças culinárias priorizando aniversários.</string>
+    <string name="widget_craving_shuffle_label">Sorteio de Desejos</string>
+    <string name="widget_craving_shuffle_desc">Mostra um prato favorito na tela inicial com botão de sortear.</string>
+    <string name="widget_save_wall_label">Mural de Pratos</string>
+    <string name="widget_save_wall_desc">Mural decorativo com recortes dos seus pratos recentes.</string>
+    <string name="nav_board">Mural</string>
+    <string name="nav_tools">Ferramentas</string>
+    <string name="nav_widgets">Widgets</string>
+    <string name="action_snap_table">Fotografar Mesa</string>
+    <string name="backup_title">Backup e Google Drive</string>
+</resources>

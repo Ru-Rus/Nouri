@@ -58,8 +58,9 @@
     <queries><package android:name="com.google.android.apps.healthdata" /></queries>
     <application
         android:theme="@style/Theme.Nouri"
-        android:label="Nouri"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
+        android:localeConfig="@xml/locales_config"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -96,5 +97,62 @@
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
             </intent-filter>
         </activity-alias>
+
+        <!-- Phase 9: 5 Jetpack Glance Android Home Screen Widgets -->
+        <receiver
+            android:name=".QuickSnapWidgetReceiver"
+            android:label="@string/widget_quick_snap_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_snap_info" />
+        </receiver>
+        <receiver
+            android:name=".TableWindowWidgetReceiver"
+            android:label="@string/widget_table_window_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_table_window_info" />
+        </receiver>
+        <receiver
+            android:name=".MemoryLaneWidgetReceiver"
+            android:label="@string/widget_memory_lane_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_memory_lane_info" />
+        </receiver>
+        <receiver
+            android:name=".CravingShuffleWidgetReceiver"
+            android:label="@string/widget_craving_shuffle_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_craving_shuffle_info" />
+        </receiver>
+        <receiver
+            android:name=".SaveWallWidgetReceiver"
+            android:label="@string/widget_save_wall_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_save_wall_info" />
+        </receiver>
     </application>
 </manifest>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nouri</string>
+    <string name="widget_quick_snap_label">Chụp Nhanh</string>
+    <string name="widget_quick_snap_desc">Một chạm mở ngay máy ảnh bàn ăn ngoại tuyến của Nouri.</string>
+    <string name="widget_table_window_label">Cửa Sổ Bàn Ăn</string>
+    <string name="widget_table_window_desc">Hiển thị bàn ăn gần nhất hoặc bộ sưu tập Hũ đã chọn.</string>
+    <string name="widget_memory_lane_label">Dòng Ký Ức</string>
+    <string name="widget_memory_lane_desc">Gợi lại món ngon xưa, ưu tiên các dịp kỷ niệm.</string>
+    <string name="widget_craving_shuffle_label">Trộn Món Thèm</string>
+    <string name="widget_craving_shuffle_desc">Gợi ý món yêu thích ngay trên Màn hình chính với nút trộn.</string>
+    <string name="widget_save_wall_label">Tường Món Lưu</string>
+    <string name="widget_save_wall_desc">Bộ sưu tập hình cắt món ăn gần đây của bạn.</string>
+    <string name="nav_board">Bảng</string>
+    <string name="nav_tools">Công cụ</string>
+    <string name="nav_widgets">Tiện ích</string>
+    <string name="action_snap_table">Chụp Bàn</string>
+    <string name="backup_title">Sao lưu &amp; Google Drive</string>
+</resources>

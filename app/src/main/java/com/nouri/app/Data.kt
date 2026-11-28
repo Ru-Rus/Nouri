@@ -474,6 +474,13 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
     fun retry() { reload.value += 1 }
     suspend fun exportJournal(): String = encodeBackup(dao.snapshot())
     suspend fun exportCsv(): String = journalCsv(dao.backupEntries())
+    suspend fun exportDiningDiaryCsv(): String = ZipBackupEngine.diningDiaryCsv(diaryDao.snapshotDiary())
+    suspend fun exportZipV3(outputStream: java.io.OutputStream): Int = withContext(Dispatchers.IO) {
+        val journal = dao.snapshot()
+        val diary = diaryDao.snapshotDiary()
+        val mediaRoot = java.io.File(getApplication<Application>().filesDir, "media")
+        ZipBackupEngine.writeZipV3(outputStream, journal, diary, mediaRoot)
+    }
     // Restoring the first profile removes onboarding from composition. Keep the committed
     // operation and its cleanup alive in the ViewModel instead of the outgoing screen scope.
     suspend fun restoreJournal(backup: JournalBackup) = viewModelScope.async {
@@ -482,6 +489,29 @@ class NouriViewModel(application: Application) : AndroidViewModel(application) {
         try {
             mutations.withLock {
                 dao.restore(backup)
+                try {
+                    clearDraft()
+                    getApplication<Application>().getSharedPreferences("chat_draft", 0).edit { clear() }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { draftError.value = "Journal restored, but old draft cleanup failed. Discard the saved draft before starting another capture." }
+            }
+        } finally { restoring.value = false }
+    }.await()
+    suspend fun restoreFullBackupV3(backup: FullBackupV3) = viewModelScope.async {
+        check(restoring.compareAndSet(false, true)) { "A restore is already running." }
+        revision.incrementAndGet()
+        try {
+            mutations.withLock {
+                dao.restore(backup.journal)
+                if (backup.journal.formatVersion >= 3 || backup.isZipArchive) {
+                    diaryDao.restoreDiarySnapshot(backup.diary)
+                    if (backup.mediaFiles.isNotEmpty()) {
+                        withContext(Dispatchers.IO) {
+                            val mediaRoot = java.io.File(getApplication<Application>().filesDir, "media")
+                            ZipBackupEngine.restoreMediaFiles(mediaRoot, backup.mediaFiles)
+                        }
+                    }
+                }
                 try {
                     clearDraft()
                     getApplication<Application>().getSharedPreferences("chat_draft", 0).edit { clear() }

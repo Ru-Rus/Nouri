@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nouri</string>
+    <string name="widget_quick_snap_label">Tangkap Pantas</string>
+    <string name="widget_quick_snap_desc">Satu ketikan terus ke kamera meja luar talian Nouri.</string>
+    <string name="widget_table_window_label">Tingkap Meja</string>
+    <string name="widget_table_window_desc">Memaparkan meja terkini atau koleksi Balang pilihan anda.</string>
+    <string name="widget_memory_lane_label">Lorong Memori</string>
+    <string name="widget_memory_lane_desc">Memaparkan kenangan makanan lepas dengan keutamaan ulang tahun.</string>
+    <string name="widget_craving_shuffle_label">Kocok Idaman</string>
+    <string name="widget_craving_shuffle_desc">Memaparkan hidangan kegemaran di skrin utama dengan butang kocok.</string>
+    <string name="widget_save_wall_label">Dinding Simpanan</string>
+    <string name="widget_save_wall_desc">Susunan hiasan potongan hidangan terkini anda.</string>
+    <string name="nav_board">Papan</string>
+    <string name="nav_tools">Alatan</string>
+    <string name="nav_widgets">Widget</string>
+    <string name="action_snap_table">Tangkap Meja</string>
+    <string name="backup_title">Sandaran &amp; Google Drive</string>
+</resources>
