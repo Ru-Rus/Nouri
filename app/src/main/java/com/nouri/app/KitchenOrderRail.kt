@@ -60,18 +60,19 @@ enum class NouriDestination(
     SERVED("served", "Served", "Month & year stories", Icons.AutoMirrored.Filled.MenuBook, "SRV-09", customizableTabCandidate = true),
     LOOK("look", "Look", "20 looks & fonts", Icons.Default.Palette, "LOK-10", customizableTabCandidate = true),
     ASK("ask", "Ask", "Ask Diary & AI Kitchen", Icons.Default.Psychology, "ASK-11", customizableTabCandidate = true),
-    YOU("you", "You", "Memories & rhythm", Icons.Default.AutoAwesome, "YOU-12", customizableTabCandidate = true),
-    PLACES("places", "Places", "Spots & usuals", Icons.Default.Place, "PLC-13", customizableTabCandidate = true),
-    COMPANIONS("companions", "Table", "Companions & match", Icons.Default.Groups, "CMP-14", customizableTabCandidate = true),
-    SEARCH("search", "Search", "Dishes, places, tags", Icons.Default.Search, "SRC-15", customizableTabCandidate = true),
-    NUTRITION("nutrition", "Calories", "Opt-in plate & log", Icons.Default.Restaurant, "CAL-16", customizableTabCandidate = true),
-    TRENDS("trends", "Trends", "Charts & CSV export", Icons.Default.BarChart, "TRD-17", customizableTabCandidate = true),
-    HEALTH("health", "Health", "Health Connect hub", Icons.Default.Favorite, "HLT-18", customizableTabCandidate = true),
-    PROFILE("profile", "Profile", "Settings & backups", Icons.Default.Person, "PRF-19", customizableTabCandidate = true);
+    WIDGETS("widgets", "Widgets", "5 Home Screen widgets", Icons.Default.Widgets, "WDG-12", customizableTabCandidate = true),
+    YOU("you", "You", "Memories & rhythm", Icons.Default.AutoAwesome, "YOU-13", customizableTabCandidate = true),
+    PLACES("places", "Places", "Spots & usuals", Icons.Default.Place, "PLC-14", customizableTabCandidate = true),
+    COMPANIONS("companions", "Table", "Companions & match", Icons.Default.Groups, "CMP-15", customizableTabCandidate = true),
+    SEARCH("search", "Search", "Dishes, places, tags", Icons.Default.Search, "SRC-16", customizableTabCandidate = true),
+    NUTRITION("nutrition", "Calories", "Opt-in plate & log", Icons.Default.Restaurant, "CAL-17", customizableTabCandidate = true),
+    TRENDS("trends", "Trends", "Charts & CSV export", Icons.Default.BarChart, "TRD-18", customizableTabCandidate = true),
+    HEALTH("health", "Health", "Health Connect hub", Icons.Default.Favorite, "HLT-19", customizableTabCandidate = true),
+    PROFILE("profile", "Profile", "Settings & backups", Icons.Default.Person, "PRF-20", customizableTabCandidate = true);
 
     companion object {
         val defaultCustomSlots = listOf(MAP, RAIL, YOU)
-        val defaultRailOrder = listOf(STAMPS, MAP, PRICES, COLLECTIONS, WHEEL, PLAY, STUDIO, SERVED, LOOK, ASK, YOU, SEARCH, PLACES, COMPANIONS, NUTRITION, TRENDS, HEALTH, PROFILE)
+        val defaultRailOrder = listOf(STAMPS, MAP, PRICES, COLLECTIONS, WHEEL, PLAY, STUDIO, SERVED, LOOK, ASK, WIDGETS, YOU, SEARCH, PLACES, COMPANIONS, NUTRITION, TRENDS, HEALTH, PROFILE)
 
         fun byId(id: String): NouriDestination? = entries.firstOrNull { it.id == id }
     }
@@ -326,6 +327,7 @@ fun KitchenOrderRailScreen(
                     NouriDestination.SERVED -> "Month/Year story"
                     NouriDestination.LOOK -> "20 looks & type"
                     NouriDestination.ASK -> "Q&A · 3-way AI"
+                    NouriDestination.WIDGETS -> "5 Glance widgets"
                     NouriDestination.YOU -> "Your rhythm"
                     NouriDestination.PLACES -> "$placesCount spots"
                     NouriDestination.COMPANIONS -> "$companionsCount people"

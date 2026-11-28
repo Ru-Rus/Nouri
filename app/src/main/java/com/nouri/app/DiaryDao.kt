@@ -300,6 +300,70 @@ interface DiaryDao {
         }
     }
 
+    // --- Full Visual Diary Snapshot & Restore (ZIP Backup v3) ---
+    @Query("SELECT * FROM stamps ORDER BY id ASC") suspend fun allStampsOnce(): List<StampEntity>
+    @Query("SELECT * FROM places ORDER BY id ASC") suspend fun allPlacesOnce(): List<PlaceEntity>
+    @Query("SELECT * FROM moments ORDER BY id ASC") suspend fun allMomentsOnce(): List<MomentEntity>
+    @Query("SELECT * FROM dish_saves ORDER BY id ASC") suspend fun allDishesOnce(): List<DishSaveEntity>
+    @Query("SELECT * FROM companions ORDER BY id ASC") suspend fun allCompanionsOnce(): List<CompanionEntity>
+    @Query("SELECT * FROM moment_companions") suspend fun allMomentCompanionsOnce(): List<MomentCompanionCrossRef>
+    @Query("SELECT * FROM tags ORDER BY id ASC") suspend fun allTagsOnce(): List<TagEntity>
+    @Query("SELECT * FROM dish_tags") suspend fun allDishTagsOnce(): List<DishTagCrossRef>
+    @Query("SELECT * FROM collections ORDER BY id ASC") suspend fun allCollectionsOnce(): List<CollectionEntity>
+    @Query("SELECT * FROM collection_items") suspend fun allCollectionItemsOnce(): List<CollectionItemCrossRef>
+    @Query("SELECT * FROM craving_wheels ORDER BY id ASC") suspend fun allCravingWheelsOnce(): List<CravingWheelEntity>
+    @Query("SELECT * FROM studio_designs ORDER BY id ASC") suspend fun allStudioDesignsOnce(): List<StudioDesignEntity>
+    @Query("SELECT * FROM moment_bills") suspend fun allMomentBillsOnce(): List<MomentBillEntity>
+    @Query("SELECT * FROM dish_split_assignments") suspend fun allSplitAssignmentsOnce(): List<DishSplitAssignmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertStampsBulk(items: List<StampEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPlacesBulk(items: List<PlaceEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMomentsBulk(items: List<MomentEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCompanionsBulk(items: List<CompanionEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTagsBulk(items: List<TagEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCollectionsBulk(items: List<CollectionEntity>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertCollectionItemsBulk(items: List<CollectionItemCrossRef>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCravingWheelsBulk(items: List<CravingWheelEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertStudioDesignsBulk(items: List<StudioDesignEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMomentBillsBulk(items: List<MomentBillEntity>)
+
+    @Transaction
+    suspend fun snapshotDiary(): DiarySnapshot = DiarySnapshot(
+        stamps = allStampsOnce(),
+        places = allPlacesOnce(),
+        moments = allMomentsOnce(),
+        dishes = allDishesOnce(),
+        companions = allCompanionsOnce(),
+        momentCompanions = allMomentCompanionsOnce(),
+        tags = allTagsOnce(),
+        dishTags = allDishTagsOnce(),
+        collections = allCollectionsOnce(),
+        collectionItems = allCollectionItemsOnce(),
+        cravingWheels = allCravingWheelsOnce(),
+        studioDesigns = allStudioDesignsOnce(),
+        momentBills = allMomentBillsOnce(),
+        splitAssignments = allSplitAssignmentsOnce()
+    )
+
+    @Transaction
+    suspend fun restoreDiarySnapshot(snapshot: DiarySnapshot) {
+        clearAllDiaryData()
+        if (snapshot.stamps.isNotEmpty()) insertStampsBulk(snapshot.stamps)
+        if (snapshot.places.isNotEmpty()) insertPlacesBulk(snapshot.places)
+        if (snapshot.moments.isNotEmpty()) insertMomentsBulk(snapshot.moments)
+        if (snapshot.dishes.isNotEmpty()) insertDishes(snapshot.dishes)
+        if (snapshot.companions.isNotEmpty()) insertCompanionsBulk(snapshot.companions)
+        if (snapshot.momentCompanions.isNotEmpty()) insertMomentCompanions(snapshot.momentCompanions)
+        if (snapshot.tags.isNotEmpty()) insertTagsBulk(snapshot.tags)
+        if (snapshot.dishTags.isNotEmpty()) insertDishTags(snapshot.dishTags)
+        if (snapshot.collections.isNotEmpty()) insertCollectionsBulk(snapshot.collections)
+        if (snapshot.collectionItems.isNotEmpty()) insertCollectionItemsBulk(snapshot.collectionItems)
+        if (snapshot.cravingWheels.isNotEmpty()) insertCravingWheelsBulk(snapshot.cravingWheels)
+        if (snapshot.studioDesigns.isNotEmpty()) insertStudioDesignsBulk(snapshot.studioDesigns)
+        if (snapshot.momentBills.isNotEmpty()) insertMomentBillsBulk(snapshot.momentBills)
+        if (snapshot.splitAssignments.isNotEmpty()) upsertSplitAssignments(snapshot.splitAssignments)
+    }
+
     // --- Cleanup ---
     @Query("DELETE FROM dish_split_assignments") suspend fun clearSplitAssignments()
     @Query("DELETE FROM moment_bills") suspend fun clearMomentBills()

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nouri</string>
+    <string name="widget_quick_snap_label">Quick Snap</string>
+    <string name="widget_quick_snap_desc">One tap straight into Nouri\'s offline table camera.</string>
+    <string name="widget_table_window_label">Table Window</string>
+    <string name="widget_table_window_desc">Shows your latest table or a chosen Pantry Jar collection.</string>
+    <string name="widget_memory_lane_label">Memory Lane</string>
+    <string name="widget_memory_lane_desc">Surfaces past food memories, prioritizing anniversaries.</string>
+    <string name="widget_craving_shuffle_label">Craving Shuffle</string>
+    <string name="widget_craving_shuffle_desc">Deals a favorite dish right on your Home Screen with a shuffle button.</string>
+    <string name="widget_save_wall_label">Save Wall</string>
+    <string name="widget_save_wall_desc">Decorative cutout pile of your recent food saves.</string>
+    <string name="nav_board">Board</string>
+    <string name="nav_tools">Tools</string>
+    <string name="nav_widgets">Widgets</string>
+    <string name="action_snap_table">Snap Table</string>
+    <string name="backup_title">Backup &amp; Google Drive</string>
+</resources>

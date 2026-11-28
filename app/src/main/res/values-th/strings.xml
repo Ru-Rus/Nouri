@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nouri</string>
+    <string name="widget_quick_snap_label">ถ่ายโต๊ะด่วน</string>
+    <string name="widget_quick_snap_desc">แตะครั้งเดียวเปิดกล้องถ่ายโต๊ะอาหารแบบออฟไลน์ทันที</string>
+    <string name="widget_table_window_label">หน้าต่างโต๊ะอาหาร</string>
+    <string name="widget_table_window_desc">แสดงมื้อล่าสุดหรือโหลคอลเลกชันที่คุณเลือก</string>
+    <string name="widget_memory_lane_label">ความทรงจำรสอร่อย</string>
+    <string name="widget_memory_lane_desc">ย้อนดูจานโปรดในอดีต โดยเน้นวันครบรอบเป็นพิเศษ</string>
+    <string name="widget_craving_shuffle_label">สุ่มเมนูอยากกิน</string>
+    <string name="widget_craving_shuffle_desc">สุ่มจานโปรดบนหน้าจอโฮมพร้อมปุ่มสุ่มใหม่ได้ทันที</string>
+    <string name="widget_save_wall_label">กำแพงจานโปรด</string>
+    <string name="widget_save_wall_desc">รวมสติกเกอร์อาหารที่คุณบันทึกล่าสุดแบบตกแต่งสวยงาม</string>
+    <string name="nav_board">บอร์ด</string>
+    <string name="nav_tools">เครื่องมือ</string>
+    <string name="nav_widgets">วิดเจ็ต</string>
+    <string name="action_snap_table">ถ่ายโต๊ะ</string>
+    <string name="backup_title">สำรองข้อมูลและ Google Drive</string>
+</resources>

@@ -37,16 +37,21 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(LanguageManager.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val openReply = intent.getBooleanExtra("open_reply", false)
-        setContent { NouriApp(openReply = openReply) }
+        val widgetTarget = intent.getStringExtra("widget_target")
+        setContent { NouriApp(openReply = openReply, initialWidgetTarget = widgetTarget) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
+fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false, initialWidgetTarget: String? = null) {
     val context = LocalContext.current
     val settings = remember { context.getSharedPreferences("appearance", 0) }
     val diaryPrefs = remember { context.getSharedPreferences("diary_prefs", 0) }
@@ -68,6 +73,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     val moments by vm.moments.collectAsStateWithLifecycle()
     val places by vm.places.collectAsStateWithLifecycle()
     val companions by vm.companions.collectAsStateWithLifecycle()
+    val collections by vm.collections.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val restoring by vm.restoring.collectAsStateWithLifecycle()
     val draftLoading by vm.draftLoading.collectAsStateWithLifecycle()
@@ -75,7 +81,21 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     val draftError by vm.draftError.collectAsStateWithLifecycle()
     var recovery by rememberSaveable { mutableStateOf(false) }
 
-    var activeDestId by rememberSaveable { mutableStateOf(NouriDestination.BOARD.id) }
+    // Keep all 5 Glance Home Screen widgets synced whenever tables or collections change
+    LaunchedEffect(moments, collections) {
+        WidgetStore.syncAndRefreshAll(context, moments, collections)
+    }
+
+    var activeDestId by rememberSaveable {
+        mutableStateOf(
+            when (initialWidgetTarget) {
+                "collections" -> NouriDestination.COLLECTIONS.id
+                "wheel" -> NouriDestination.WHEEL.id
+                "you" -> NouriDestination.YOU.id
+                else -> NouriDestination.BOARD.id
+            }
+        )
+    }
     val activeDest = NouriDestination.byId(activeDestId) ?: NouriDestination.BOARD
     var boardInitialPage by rememberSaveable { mutableIntStateOf(0) }
     var customSlots by remember {
@@ -115,7 +135,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
     var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val date = LocalDate.parse(dateText)
     var adding by rememberSaveable { mutableStateOf(false) }
-    var snappingTable by rememberSaveable { mutableStateOf(false) }
+    var snappingTable by rememberSaveable { mutableStateOf(initialWidgetTarget == "camera") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var captureMode by rememberSaveable { mutableStateOf<String?>(if (openReply) "photo" else null) }
     var requestedMode by rememberSaveable { mutableStateOf<String?>(null) }
@@ -284,6 +304,10 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
                                 trackCalories = state.profile!!.trackCalories,
                                 onOpenBoard = { navigateTo(NouriDestination.BOARD) },
                                 onOpenPlaces = { navigateTo(NouriDestination.PLACES) },
+                                onShowMessage = { notice = it }
+                            )
+                            NouriDestination.WIDGETS -> WidgetsScreen(
+                                vm = vm,
                                 onShowMessage = { notice = it }
                             )
                             NouriDestination.YOU -> YouScreen(
@@ -670,6 +694,7 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false) {
         Title(profile.name)
         Text(profile.goal)
         Choices("Appearance", appearance, listOf("System", "Light", "Dark"), changeAppearance)
+        LanguagePickerCard()
         Text("BMI: ${"%.1f".format(profile.weightKg / ((profile.heightCm / 100) * (profile.heightCm / 100)))} · using saved profile measurements")
         Panel { Text("Your personal journal"); Text("Meals and profile are stored locally. Photo sharing opens Android's chooser so you can send it to your chosen AI chat, then paste the reply here. No AI API key, backend or local AI model is needed. Barcode lookup sends the code to Open Food Facts. No ads or analytics. Deleting local data does not delete photos or conversations you sent to another app.") }
         Button(onClick = { edit = true }) { Text("Edit profile, preferences & targets") }

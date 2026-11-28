@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nouri</string>
+    <string name="widget_quick_snap_label">クイックスナップ</string>
+    <string name="widget_quick_snap_desc">1タップでNouriのオフラインテーブルカメラを起動します。</string>
+    <string name="widget_table_window_label">テーブルウィンドウ</string>
+    <string name="widget_table_window_desc">最新の食卓または選んだパントリージャーを表示します。</string>
+    <string name="widget_memory_lane_label">メモリーレーン</string>
+    <string name="widget_memory_lane_desc">過去の食の思い出を、記念日優先でお届けします。</string>
+    <string name="widget_craving_shuffle_label">食べたいシャッフル</string>
+    <string name="widget_craving_shuffle_desc">ホーム画面でお気に入りの一皿をシャッフル提案します。</string>
+    <string name="widget_save_wall_label">セーブウォール</string>
+    <string name="widget_save_wall_desc">最近の切り抜き料理を飾るコレクションウォール。</string>
+    <string name="nav_board">ボード</string>
+    <string name="nav_tools">ツール</string>
+    <string name="nav_widgets">ウィジェット</string>
+    <string name="action_snap_table">テーブルを撮る</string>
+    <string name="backup_title">バックアップとGoogleドライブ</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nouri</string>
+    <string name="widget_quick_snap_label">Schnell-Foto</string>
+    <string name="widget_quick_snap_desc">Ein Tipp direkt in Nouris Offline-Tischkamera.</string>
+    <string name="widget_table_window_label">Tischfenster</string>
+    <string name="widget_table_window_desc">Zeigt deinen letzten Tisch oder ein gewähltes Vorratsglas.</string>
+    <string name="widget_memory_lane_label">Erinnerungen</string>
+    <string name="widget_memory_lane_desc">Zeigt frühere Gerichte, Jahrestage zuerst.</string>
+    <string name="widget_craving_shuffle_label">Appetit-Zufall</string>
+    <string name="widget_craving_shuffle_desc">Zeigt ein Lieblingsgericht auf dem Startbildschirm mit Mischen-Taste.</string>
+    <string name="widget_save_wall_label">Gerichtewand</string>
+    <string name="widget_save_wall_desc">Dekorative Stickerwand deiner zuletzt gespeicherten Gerichte.</string>
+    <string name="nav_board">Board</string>
+    <string name="nav_tools">Werkzeuge</string>
+    <string name="nav_widgets">Widgets</string>
+    <string name="action_snap_table">Tisch knipsen</string>
+    <string name="backup_title">Backup &amp; Google Drive</string>
+</resources>
