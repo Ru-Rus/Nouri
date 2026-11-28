@@ -1,9 +1,10 @@
 <resources>
     <style name="Theme.Nouri" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#297D6B</item>
-        <item name="android:navigationBarColor">#F7F8F5</item>
-        <item name="android:statusBarColor">#F7F8F5</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#1C3D8C</item>
+        <item name="android:windowBackground">#F6F2EA</item>
+        <item name="android:navigationBarColor">#F6F2EA</item>
+        <item name="android:statusBarColor">#F6F2EA</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

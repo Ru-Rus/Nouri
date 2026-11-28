@@ -34,8 +34,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-private val WheelCobalt = Color(0xFF1F4ED8)
-private val ClocheSilver = Color(0xFFE2E8F0)
+private val WheelCobalt: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val ClocheSilver: Color @Composable get() = MaterialTheme.colorScheme.surfaceVariant
 
 /**
  * PlateDiary Craving Wheel + Nouri Edge Group Veto Round:

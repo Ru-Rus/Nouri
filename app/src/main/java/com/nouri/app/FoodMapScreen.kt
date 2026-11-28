@@ -51,10 +51,10 @@ import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-private val MapCobalt = Color(0xFF1F4ED8)
-private val WishlistAmber = Color(0xFFD97706)
-private val ValueGreen = Color(0xFF0F766E)
-private val PaperMapBg = Color(0xFFF3EFE6)
+private val MapCobalt: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val WishlistAmber = Color(0xFFB46914)
+private val ValueGreen = Color(0xFF1F6356)
+private val PaperMapBg: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainer
 
 /** Lightweight offline-first disk+LRU memory tile cache for OpenStreetMap tiles (zero API keys, graceful airplane-mode fallback). */
 private object OsmTileCache {

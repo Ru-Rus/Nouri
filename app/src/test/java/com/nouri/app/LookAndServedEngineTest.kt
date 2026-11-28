@@ -21,6 +21,27 @@ class LookAndServedEngineTest {
 
         assertEquals("MyFoodDiary!", LookCatalog.sanitizeWordmark("  MyFoodDiary!ExtraChars  "))
         assertEquals("Nouri", LookCatalog.sanitizeWordmark("   "))
+
+        // Verify every palette meets WCAG AA contrast (>= 4.5:1) in both Light and Dark schemes
+        fun lum(c: androidx.compose.ui.graphics.Color): Double {
+            fun ch(v: Float) = if (v <= 0.03928f) v / 12.92 else Math.pow(((v + 0.055) / 1.055), 2.4)
+            return 0.2126 * ch(c.red) + 0.7152 * ch(c.green) + 0.0722 * ch(c.blue)
+        }
+        fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Double {
+            val l1 = maxOf(lum(a), lum(b))
+            val l2 = minOf(lum(a), lum(b))
+            return (l1 + 0.05) / (l2 + 0.05)
+        }
+        LookCatalog.palettes.forEach { pal ->
+            listOf(false, true).forEach { dark ->
+                val cs = LookCatalog.toColorScheme(pal, forceDark = dark)
+                assertTrue("${pal.id} (dark=$dark) onBackground contrast", contrast(cs.onBackground, cs.background) >= 7.0)
+                assertTrue("${pal.id} (dark=$dark) onSurface contrast", contrast(cs.onSurface, cs.surface) >= 7.0)
+                assertTrue("${pal.id} (dark=$dark) onSurfaceVariant contrast", contrast(cs.onSurfaceVariant, cs.surface) >= 4.5)
+                assertTrue("${pal.id} (dark=$dark) primary on surface contrast", contrast(cs.primary, cs.surface) >= 4.5)
+                assertTrue("${pal.id} (dark=$dark) onPrimary on primary contrast", contrast(cs.onPrimary, cs.primary) >= 4.5)
+            }
+        }
     }
 
     @Test

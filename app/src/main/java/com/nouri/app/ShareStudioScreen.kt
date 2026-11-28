@@ -64,8 +64,8 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 private val StudioTextColors = listOf(
-    0xFF0F172A, 0xFFFFFFFF, 0xFF1F4ED8, 0xFFDC2626, 0xFF0F766E, 0xFFD97706,
-    0xFFBE185D, 0xFF7C3AED, 0xFF15803D, 0xFFEA580C, 0xFF475569, 0xFF78350F, 0xFFEC4899
+    0xFF1B1917, 0xFFFFFDF9, 0xFF1C3D8C, 0xFF9B2C24, 0xFF1F6356, 0xFFA65F0E,
+    0xFF6E1D31, 0xFF5E345A, 0xFF265C3B, 0xFFA34222, 0xFF524C44, 0xFF4A2E1B, 0xFF8E2949
 )
 
 private val BrushSizes = listOf("S" to 5f, "M" to 11f, "L" to 19f)
@@ -302,7 +302,7 @@ private fun CollageStudioEditor(
                         if (file != null && file.exists()) {
                             AsyncImage(model = file, contentDescription = dFull.dish.name, modifier = Modifier.fillMaxSize().padding(3.dp))
                         } else {
-                            Icon(Icons.Default.Restaurant, contentDescription = null, tint = Color(0xFF1F4ED8))
+                            Icon(Icons.Default.Restaurant, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -354,7 +354,7 @@ private fun CollageStudioEditor(
                 val bg = when (textStyleBg) {
                     TextStyleBg.CARD, TextStyleBg.TICKET -> Color.White.copy(alpha = 0.94f)
                     TextStyleBg.TAPE -> Color(0xFFFEF08A).copy(alpha = 0.88f)
-                    TextStyleBg.MARKER -> Color(0xFF1F4ED8).copy(alpha = 0.16f)
+                    TextStyleBg.MARKER -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     TextStyleBg.PILL, TextStyleBg.BUBBLE -> Color(0xFF0F172A).copy(alpha = 0.84f)
                     TextStyleBg.OUTLINE, TextStyleBg.BRUSH -> Color.Transparent
                 }

@@ -57,18 +57,6 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false, initi
     val diaryPrefs = remember { context.getSharedPreferences("diary_prefs", 0) }
     var appearance by remember { mutableStateOf(settings.getString("theme", "System") ?: "System") }
     val dark = appearance == "Dark" || (appearance == "System" && isSystemInDarkTheme())
-    SideEffect {
-        (context as? android.app.Activity)?.window?.let { window ->
-            @Suppress("DEPRECATION")
-            window.statusBarColor = if (dark) android.graphics.Color.rgb(18, 21, 28) else android.graphics.Color.rgb(250, 248, 243)
-            @Suppress("DEPRECATION")
-            window.navigationBarColor = if (dark) android.graphics.Color.rgb(18, 21, 28) else android.graphics.Color.rgb(250, 248, 243)
-            androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
-            }
-        }
-    }
     val state by vm.state.collectAsStateWithLifecycle()
     val moments by vm.moments.collectAsStateWithLifecycle()
     val places by vm.places.collectAsStateWithLifecycle()
@@ -188,9 +176,30 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false, initi
     }
     val activePalette = remember(lookConfig.paletteId) { LookCatalog.paletteById(lookConfig.paletteId) }
     val activeTypeTheme = remember(lookConfig.typeThemeId) { LookCatalog.typeThemeById(lookConfig.typeThemeId) }
+    val effectiveDark = dark || LookCatalog.isDarkPalette(activePalette)
+    val activeColorScheme = remember(activePalette, dark) { LookCatalog.toColorScheme(activePalette, forceDark = dark) }
+
+    SideEffect {
+        (context as? android.app.Activity)?.window?.let { window ->
+            val barArgb = android.graphics.Color.argb(
+                255,
+                (activeColorScheme.background.red * 255).roundToInt(),
+                (activeColorScheme.background.green * 255).roundToInt(),
+                (activeColorScheme.background.blue * 255).roundToInt()
+            )
+            @Suppress("DEPRECATION")
+            window.statusBarColor = barArgb
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = barArgb
+            androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !effectiveDark
+                isAppearanceLightNavigationBars = !effectiveDark
+            }
+        }
+    }
 
     MaterialTheme(
-        colorScheme = LookCatalog.toColorScheme(activePalette, forceDark = dark),
+        colorScheme = activeColorScheme,
         typography = LookCatalog.toTypography(activeTypeTheme)
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -211,23 +220,31 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false, initi
                     snackbarHost = { SnackbarHost(snackbars) },
                     containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
-                        TopAppBar(
-                            title = {
-                                Text(
-                                    text = lookConfig.diaryWordmark,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            },
-                            actions = {
-                                IconButton(onClick = { navigateTo(NouriDestination.SEARCH) }) {
-                                    Icon(Icons.Default.Search, contentDescription = "Search")
+                        Column {
+                            TopAppBar(
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.background,
+                                    titleContentColor = MaterialTheme.colorScheme.primary,
+                                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                title = {
+                                    Text(
+                                        text = lookConfig.diaryWordmark,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                actions = {
+                                    IconButton(onClick = { navigateTo(NouriDestination.SEARCH) }) {
+                                        Icon(Icons.Default.Search, contentDescription = "Search")
+                                    }
+                                    IconButton(onClick = { navigateTo(NouriDestination.RAIL) }) {
+                                        Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Kitchen rail")
+                                    }
                                 }
-                                IconButton(onClick = { navigateTo(NouriDestination.RAIL) }) {
-                                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Kitchen rail")
-                                }
-                            }
-                        )
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                        }
                     },
                     bottomBar = {
                         PlateDiaryBottomBar(

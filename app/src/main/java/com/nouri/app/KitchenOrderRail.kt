@@ -130,14 +130,13 @@ object ShellPreferences {
     }
 }
 
-private val ShellCobalt = Color(0xFF1F4ED8)
-private val ShellSteelTop = Color(0xFFCBD5E1)
-private val ShellSteelBottom = Color(0xFF94A3B8)
+private val ShellSteelTop = Color(0xFFB8B2A7)
+private val ShellSteelBottom = Color(0xFF7D776D)
 
 /**
- * PlateDiary 2.2 bottom navigation bar:
+ * Customizable bottom navigation bar:
  * - Pinned Home (Board) tab + 3 long-press customizable tabs
- * - Signature circular Cobalt camera button right beside the tabs!
+ * - Signature circular camera button right beside the tabs, dynamically tinted to active Look
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -150,82 +149,87 @@ fun PlateDiaryBottomBar(
     onSnapTable: () -> Unit
 ) {
     val allTabs = remember(customSlots) { listOf(NouriDestination.BOARD) + customSlots.take(3) }
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
 
     Surface(
-        tonalElevation = 4.dp,
-        shadowElevation = 8.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         color = MaterialTheme.colorScheme.surface
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            allTabs.forEachIndexed { idx, dest ->
-                val selected = active == dest
-                val isCustomizable = idx > 0
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) ShellCobalt.copy(alpha = 0.12f) else Color.Transparent)
-                        .combinedClickable(
-                            onClick = { onSelect(dest) },
-                            onLongClick = { if (isCustomizable) onLongPressSlot(idx - 1) }
-                        )
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box {
-                            Icon(
-                                dest.icon,
-                                contentDescription = dest.label,
-                                tint = if (selected) ShellCobalt else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
+        Column {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                allTabs.forEachIndexed { idx, dest ->
+                    val selected = active == dest
+                    val isCustomizable = idx > 0
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent)
+                            .combinedClickable(
+                                onClick = { onSelect(dest) },
+                                onLongClick = { if (isCustomizable) onLongPressSlot(idx - 1) }
                             )
-                            if (dest == NouriDestination.RAIL && hasUnseenRailTools) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(ShellCobalt)
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box {
+                                Icon(
+                                    dest.icon,
+                                    contentDescription = dest.label,
+                                    tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
                                 )
+                                if (dest == NouriDestination.RAIL && hasUnseenRailTools) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(accent)
+                                    )
+                                }
                             }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = dest.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = dest.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) ShellCobalt else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
-            }
 
-            // Signature circular Cobalt camera button right beside the tabs
-            Box(
-                modifier = Modifier
-                    .padding(start = 6.dp)
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(ShellCobalt)
-                    .clickable(onClick = onSnapTable),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.PhotoCamera,
-                    contentDescription = "Snap table",
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
-                )
+                // Signature circular camera button right beside the tabs
+                Box(
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .clickable(onClick = onSnapTable),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.PhotoCamera,
+                        contentDescription = "Snap table",
+                        tint = onAccent,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
         }
     }
@@ -338,13 +342,14 @@ fun KitchenOrderRailScreen(
                     NouriDestination.PROFILE -> "Backup & theme"
                     else -> dest.subtitle
                 }
+                val ticketAccent = MaterialTheme.colorScheme.primary
                 Surface(
                     shape = RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp, topStart = 4.dp, topEnd = 4.dp),
-                    color = Color(0xFFFFFCF5),
-                    shadowElevation = 4.dp,
-                    border = BorderStroke(1.dp, Color(0xFFE2DDD0)),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
-                        .width(148.dp)
+                        .width(152.dp)
                         .graphicsLayer {
                             transformOrigin = TransformOrigin(0.5f, 0f)
                             rotationZ = tiltDegrees + ((idx % 3) - 1) * 0.8f
@@ -364,22 +369,22 @@ fun KitchenOrderRailScreen(
                                 dest.ticketCode,
                                 fontFamily = FontFamily.Monospace,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF64748B)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (unseen) {
                                 Box(
                                     Modifier
                                         .size(8.dp)
                                         .clip(CircleShape)
-                                        .background(ShellCobalt)
+                                        .background(ticketAccent)
                                 )
                             }
                         }
-                        Icon(dest.icon, contentDescription = dest.label, tint = ShellCobalt, modifier = Modifier.size(26.dp))
-                        Text(dest.label, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                        Text(statLine, style = MaterialTheme.typography.bodySmall, color = Color(0xFF475569))
-                        HorizontalDivider(color = Color(0xFFE2DDD0))
-                        Text(dest.subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFF64748B), maxLines = 2)
+                        Icon(dest.icon, contentDescription = dest.label, tint = ticketAccent, modifier = Modifier.size(26.dp))
+                        Text(dest.label, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(statLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(dest.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
 
                         if (reorderMode) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -404,7 +409,8 @@ fun KitchenOrderRailScreen(
         if (unplacedCount > 0) {
             Card(
                 onClick = onOpenUnplaced,
-                colors = CardDefaults.cardColors(containerColor = ShellCobalt.copy(alpha = 0.08f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
@@ -415,10 +421,10 @@ fun KitchenOrderRailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Moments without a place ($unplacedCount)", fontWeight = FontWeight.Bold, color = ShellCobalt)
-                        Text("Add a restaurant, café, or stall so they show up under Places.", style = MaterialTheme.typography.bodySmall)
+                        Text("Moments without a place ($unplacedCount)", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("Add a restaurant, café, or stall so they show up under Places.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = ShellCobalt)
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -435,7 +441,7 @@ fun KitchenOrderRailScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Default.Tune, contentDescription = null, tint = ShellCobalt)
+                Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f)) {
                     Text("Customize bottom tabs", fontWeight = FontWeight.SemiBold)
                     Text("Long-press any of the 3 tabs beside Board to swap it for Places, Table, Search, Trends, or Health.", style = MaterialTheme.typography.bodySmall)

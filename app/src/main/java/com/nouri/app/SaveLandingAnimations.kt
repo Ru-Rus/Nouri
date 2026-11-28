@@ -113,21 +113,22 @@ fun SaveLandingOverlay(
     }
 
     val p = progress.value
-    val cobalt = Color(0xFF1F4ED8)
-    val warmPaper = Color(0xFFFAF8F3)
+    val cobalt = MaterialTheme.colorScheme.primary
+    val warmPaper = MaterialTheme.colorScheme.background
+    val clothColor = MaterialTheme.colorScheme.primaryContainer
 
     Surface(Modifier.fillMaxSize(), color = warmPaper.copy(alpha = 0.96f)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
             val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
-            // Tablecloth Pull backdrop: white linen yanks horizontally off-screen
+            // Tablecloth Pull backdrop: linen yanks horizontally off-screen
             if (effective == LandingAnimation.TABLECLOTH_PULL) {
                 Box(
                     Modifier
                         .fillMaxSize()
                         .offset { IntOffset((p * widthPx * 1.15f).roundToInt(), 0) }
-                        .background(Color(0xFFE8EEF9))
+                        .background(clothColor)
                 )
             }
 

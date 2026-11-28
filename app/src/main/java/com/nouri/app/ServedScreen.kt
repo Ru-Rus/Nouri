@@ -76,12 +76,12 @@ fun ServedScreen(vm: NouriViewModel) {
 
     val slideCount = 6
     val slideColors = listOf(
-        Color(0xFF1F4ED8),
-        Color(0xFF0F766E),
-        Color(0xFF92400E),
-        Color(0xFFBE185D),
-        Color(0xFF4F46E5),
-        Color(0xFF1E293B)
+        Color(0xFF1C3D8C), // Ultramarine Ink
+        Color(0xFF1F5A4E), // Botanical Pine
+        Color(0xFF6B3F22), // Roasted Espresso
+        Color(0xFF6E1D31), // Aged Bordeaux
+        Color(0xFF34456E), // Midnight Slate
+        Color(0xFF1C1A17)  // Obsidian Charcoal
     )
     val bg = slideColors[slideIndex.coerceIn(0, slideCount - 1)]
 

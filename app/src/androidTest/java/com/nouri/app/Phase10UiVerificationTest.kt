@@ -58,7 +58,7 @@ class Phase10UiVerificationTest {
             }
         }
         compose.onNodeWithText("Look & Feel Studio").assertIsDisplayed()
-        compose.onNodeWithText("Matcha Tea").performClick()
+        compose.onNodeWithText("Matcha House").performClick()
         assertEquals("matcha", latestConfig.paletteId)
     }
 
