@@ -226,7 +226,7 @@ fun SplitBillSheet(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("WHO OWES WHAT", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color(0xFF1F4ED8))
+                Text("WHO OWES WHAT", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 if (breakdown.participants.isEmpty()) {
                     Text("Tap names under dishes above to split.", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                 } else {

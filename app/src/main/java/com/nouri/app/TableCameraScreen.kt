@@ -81,8 +81,8 @@ private data class StagedShot(
     val meta: PhotoMeta
 )
 
-private val CobaltAccent = Color(0xFF1F4ED8)
-private val WarmCanvas = Color(0xFFFAF8F3)
+private val CobaltAccent: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val WarmCanvas: Color @Composable get() = MaterialTheme.colorScheme.background
 
 /**
  * Phase 2 signature capture experience:
@@ -1005,13 +1005,14 @@ private fun CutoutReviewScreen(
                         modifier = Modifier.fillMaxSize()
                     )
 
+                    val canvasAccent = CobaltAccent
                     Canvas(Modifier.fillMaxSize()) {
                         activePhotoCutouts.forEach { cutout ->
                             val left = cutout.box.left * size.width
                             val top = cutout.box.top * size.height
                             val w = cutout.box.width * size.width
                             val h = cutout.box.height * size.height
-                            val strokeColor = if (cutout.included) CobaltAccent else Color(0xFFEF4444)
+                            val strokeColor = if (cutout.included) canvasAccent else Color(0xFFEF4444)
                             drawRect(
                                 color = strokeColor.copy(alpha = if (cutout.included) 0.14f else 0.22f),
                                 topLeft = Offset(left, top),
@@ -1033,7 +1034,7 @@ private fun CutoutReviewScreen(
                                 lassoPoints.drop(1).forEach { pt -> lineTo(pt.x * size.width, pt.y * size.height) }
                             }
                             drawPath(path, color = Color.White, style = Stroke(width = 6f))
-                            drawPath(path, color = CobaltAccent, style = Stroke(width = 3f))
+                            drawPath(path, color = canvasAccent, style = Stroke(width = 3f))
                         }
                     }
                 }

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 
-private val YouCobalt = Color(0xFF1F4ED8)
+private val YouCobalt: Color @Composable get() = MaterialTheme.colorScheme.primary
 
 /**
  * PlateDiary "You" Page:

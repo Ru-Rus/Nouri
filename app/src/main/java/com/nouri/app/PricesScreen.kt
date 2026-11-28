@@ -92,7 +92,7 @@ fun PricesScreen(
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("MONTHLY BILL", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, color = Color(0xFF1F4ED8))
+                        Text("MONTHLY BILL", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
                         Text(month.toString(), fontFamily = FontFamily.Monospace, color = Color(0xFF64748B))
                     }
                     Text("- - - - - - - - - - - - - - - - - - -", fontFamily = FontFamily.Monospace, color = Color(0xFFCBD5E1), maxLines = 1)

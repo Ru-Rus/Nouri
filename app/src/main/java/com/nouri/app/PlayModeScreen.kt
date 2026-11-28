@@ -70,7 +70,7 @@ private class PlaySprite(
     var active: Boolean = true
 )
 
-private val PlayCobalt = Color(0xFF1F4ED8)
+private val PlayCobalt: Color @Composable get() = MaterialTheme.colorScheme.primary
 
 /**
  * PlateDiary Play Mode (4 Physics Modes + all 6 Mini-Games unlocked, up to 200 saves/page):
@@ -305,11 +305,13 @@ fun PlayModeScreen(vm: NouriViewModel) {
 
         // Interactive 60fps Play Canvas
         val currentTick = tick
+        val canvasAccent = PlayCobalt
+        val waterTint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(if (mode == PlayActivity.WATER) Color(0xFFE0F2FE) else Color(0xFFFAF8F3))
+                .background(if (mode == PlayActivity.WATER) waterTint else MaterialTheme.colorScheme.background)
                 .onSizeChanged { viewport = it }
                 .pointerInput(mode) {
                     detectTapGestures { offset ->
@@ -402,28 +404,28 @@ fun PlayModeScreen(vm: NouriViewModel) {
                         lineTo(0f, size.height)
                         close()
                     }
-                    drawPath(path, color = Color(0xFF38BDF8).copy(alpha = 0.28f))
+                    drawPath(path, color = canvasAccent.copy(alpha = 0.20f))
                 }
                 if (mode == PlayActivity.CLAW) {
                     val cx = clawX * size.width
                     val cy = 48f + clawDropY
-                    drawLine(Color(0xFF334155), Offset(cx, 0f), Offset(cx, cy), strokeWidth = 6f)
-                    drawCircle(PlayCobalt, radius = 16f, center = Offset(cx, cy))
+                    drawLine(Color(0xFF524C44), Offset(cx, 0f), Offset(cx, cy), strokeWidth = 6f)
+                    drawCircle(canvasAccent, radius = 16f, center = Offset(cx, cy))
                 }
                 if (mode == PlayActivity.LAUNCH) {
                     val tx = size.width * 0.5f + sin(wavePhase) * size.width * 0.25f
                     val ty = size.height * 0.22f
-                    drawCircle(PlayCobalt.copy(alpha = 0.16f), radius = 58f, center = Offset(tx, ty))
-                    drawCircle(PlayCobalt, radius = 58f, center = Offset(tx, ty), style = Stroke(width = 5f))
+                    drawCircle(canvasAccent.copy(alpha = 0.16f), radius = 58f, center = Offset(tx, ty))
+                    drawCircle(canvasAccent, radius = 58f, center = Offset(tx, ty), style = Stroke(width = 5f))
                 }
                 if (mode == PlayActivity.CATCH) {
                     val px = catcherX * size.width
                     val py = size.height - 76f
-                    drawLine(PlayCobalt, Offset(px - 64f, py), Offset(px + 64f, py), strokeWidth = 14f, cap = StrokeCap.Round)
+                    drawLine(canvasAccent, Offset(px - 64f, py), Offset(px + 64f, py), strokeWidth = 14f, cap = StrokeCap.Round)
                 }
                 if (mode == PlayActivity.SLICE && sliceTrail.size >= 2) {
                     for (i in 1 until sliceTrail.size) {
-                        drawLine(PlayCobalt, sliceTrail[i - 1], sliceTrail[i], strokeWidth = 7f, cap = StrokeCap.Round)
+                        drawLine(canvasAccent, sliceTrail[i - 1], sliceTrail[i], strokeWidth = 7f, cap = StrokeCap.Round)
                     }
                 }
             }

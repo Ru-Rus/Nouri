@@ -51,8 +51,8 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val BoardCobalt = Color(0xFF1F4ED8)
-private val TabletopWarm = Color(0xFFF3EFE6)
+private val BoardCobalt: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val TabletopWarm: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainer
 private val BoardViewLabels = listOf("Moment", "Month", "List", "Places", "Companions")
 
 /**
@@ -249,7 +249,7 @@ fun BoardScreen(
                         ) {
                             Text(
                                 text = title,
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)

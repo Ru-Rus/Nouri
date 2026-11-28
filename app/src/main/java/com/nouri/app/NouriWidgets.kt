@@ -301,11 +301,11 @@ object WidgetStore {
     }
 }
 
-private val WidgetCobalt = Color(0xFF1F4ED8)
-private val WidgetPaper = Color(0xFFFAF8F3)
-private val WidgetInk = Color(0xFF0F172A)
-private val WidgetMuted = Color(0xFF475569)
-private val WidgetChip = Color(0xFFEFF3FF)
+private val WidgetCobalt = Color(0xFF1C3D8C)
+private val WidgetPaper = Color(0xFFF6F2EA)
+private val WidgetInk = Color(0xFF1B1917)
+private val WidgetMuted = Color(0xFF524C44)
+private val WidgetChip = Color(0xFFE8EEF8)
 
 private fun launchNouriIntent(context: Context, target: String): Intent =
     Intent(context, MainActivity::class.java).apply {
