@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">Memaparkan hidangan kegemaran di skrin utama dengan butang kocok.</string>
     <string name="widget_save_wall_label">Dinding Simpanan</string>
     <string name="widget_save_wall_desc">Susunan hiasan potongan hidangan terkini anda.</string>
-    <string name="nav_board">Papan</string>
-    <string name="nav_tools">Alatan</string>
-    <string name="nav_widgets">Widget</string>
-    <string name="action_snap_table">Tangkap Meja</string>
-    <string name="backup_title">Sandaran &amp; Google Drive</string>
 </resources>

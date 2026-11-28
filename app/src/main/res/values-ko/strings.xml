@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">홈 화면에서 셔플 버튼으로 즐겨찾기 메뉴를 추천받으세요.</string>
     <string name="widget_save_wall_label">세이브 월</string>
     <string name="widget_save_wall_desc">최근 저장한 음식 컷아웃을 꾸며 보여주는 월.</string>
-    <string name="nav_board">보드</string>
-    <string name="nav_tools">도구</string>
-    <string name="nav_widgets">위젯</string>
-    <string name="action_snap_table">식탁 촬영</string>
-    <string name="backup_title">백업 및 Google 드라이브</string>
 </resources>

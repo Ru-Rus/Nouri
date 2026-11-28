@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">ホーム画面でお気に入りの一皿をシャッフル提案します。</string>
     <string name="widget_save_wall_label">セーブウォール</string>
     <string name="widget_save_wall_desc">最近の切り抜き料理を飾るコレクションウォール。</string>
-    <string name="nav_board">ボード</string>
-    <string name="nav_tools">ツール</string>
-    <string name="nav_widgets">ウィジェット</string>
-    <string name="action_snap_table">テーブルを撮る</string>
-    <string name="backup_title">バックアップとGoogleドライブ</string>
 </resources>

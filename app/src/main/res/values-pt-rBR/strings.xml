@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">Mostra um prato favorito na tela inicial com botão de sortear.</string>
     <string name="widget_save_wall_label">Mural de Pratos</string>
     <string name="widget_save_wall_desc">Mural decorativo com recortes dos seus pratos recentes.</string>
-    <string name="nav_board">Mural</string>
-    <string name="nav_tools">Ferramentas</string>
-    <string name="nav_widgets">Widgets</string>
-    <string name="action_snap_table">Fotografar Mesa</string>
-    <string name="backup_title">Backup e Google Drive</string>
 </resources>

@@ -47,7 +47,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -57,35 +56,38 @@ private val WishlistAmber = Color(0xFFD97706)
 private val ValueGreen = Color(0xFF0F766E)
 private val PaperMapBg = Color(0xFFF3EFE6)
 
-/** Lightweight offline-first disk+memory tile cache for OpenStreetMap tiles (zero API keys, graceful airplane-mode fallback). */
+/** Lightweight offline-first disk+LRU memory tile cache for OpenStreetMap tiles (zero API keys, graceful airplane-mode fallback). */
 private object OsmTileCache {
-    private val memory = ConcurrentHashMap<String, Bitmap>()
+    private val memory = object : android.util.LruCache<String, Bitmap>(8 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
 
     suspend fun loadTile(context: Context, z: Int, x: Int, y: Int): Bitmap? {
         val n = 1 shl z
         if (y !in 0 until n) return null
         val wrappedX = ((x % n) + n) % n
         val key = "${z}_${wrappedX}_${y}"
-        memory[key]?.let { return it }
+        memory.get(key)?.takeIf { !it.isRecycled }?.let { return it }
 
         return withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "map_tiles/$z/$wrappedX").apply { mkdirs() }
             val file = File(dir, "$y.png")
             if (file.exists() && file.length() > 100) {
-                BitmapFactory.decodeFile(file.absolutePath)?.also { memory[key] = it }
+                BitmapFactory.decodeFile(file.absolutePath)?.also { memory.put(key, it) }
             } else {
                 runCatching {
                     val conn = (URL("https://tile.openstreetmap.org/$z/$wrappedX/$y.png").openConnection() as HttpURLConnection).apply {
                         connectTimeout = 4000
                         readTimeout = 4000
-                        setRequestProperty("User-Agent", "NouriFoodDiary/0.9 (Android)")
+                        setRequestProperty("User-Agent", "NouriFoodDiary/1.0 (Android)")
                     }
                     try {
                         if (conn.responseCode == 200) {
                             val bytes = conn.inputStream.use { it.readBytes() }
                             if (bytes.size > 100) {
                                 file.writeBytes(bytes)
-                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { memory[key] = it }
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { memory.put(key, it) }
                             } else null
                         } else null
                     } finally {

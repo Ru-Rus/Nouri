@@ -11,9 +11,4 @@
     <string name="widget_craving_shuffle_desc">สุ่มจานโปรดบนหน้าจอโฮมพร้อมปุ่มสุ่มใหม่ได้ทันที</string>
     <string name="widget_save_wall_label">กำแพงจานโปรด</string>
     <string name="widget_save_wall_desc">รวมสติกเกอร์อาหารที่คุณบันทึกล่าสุดแบบตกแต่งสวยงาม</string>
-    <string name="nav_board">บอร์ด</string>
-    <string name="nav_tools">เครื่องมือ</string>
-    <string name="nav_widgets">วิดเจ็ต</string>
-    <string name="action_snap_table">ถ่ายโต๊ะ</string>
-    <string name="backup_title">สำรองข้อมูลและ Google Drive</string>
 </resources>

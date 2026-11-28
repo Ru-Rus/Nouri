@@ -699,6 +699,14 @@ fun NouriApp(vm: NouriViewModel = viewModel(), openReply: Boolean = false, initi
         Panel { Text("Your personal journal"); Text("Meals and profile are stored locally. Photo sharing opens Android's chooser so you can send it to your chosen AI chat, then paste the reply here. No AI API key, backend or local AI model is needed. Barcode lookup sends the code to Open Food Facts. No ads or analytics. Deleting local data does not delete photos or conversations you sent to another app.") }
         Button(onClick = { edit = true }) { Text("Edit profile, preferences & targets") }
         BackupPanel(vm)
+        var storageNotice by remember { mutableStateOf<String?>(null) }
+        OutlinedButton(onClick = {
+            vm.pruneUnusedMedia { removed ->
+                storageNotice = if (removed == 0) "Media vault is already clean and bitmap cache cleared."
+                else "Removed $removed unused media ${if (removed == 1) "file" else "files"} and cleared bitmap cache."
+            }
+        }) { Text("Optimize media vault & clear bitmap cache") }
+        storageNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         TextButton(onClick = { help = !help }) { Text(if (help) "Hide help & app information" else "Help & app information") }
         if (help) Panel {
             Text("Nouri ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
