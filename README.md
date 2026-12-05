@@ -1,6 +1,42 @@
-# Nouri — personal Android meal journal
+# Nouri — Personal Android Meal Journal
 
-Nouri runs on your phone. No backend, API token, local AI model or computer is needed for daily use. This is a personal project, with no Play Store release planned.
+[![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
+[![Android API 26+](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com/)
+[![Offline-First](https://img.shields.io/badge/Storage-Room%20%2B%20AES--256--GCM-10B981?style=flat-square)]()
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue?style=flat-square)](./LICENSE)
+[![Case Study](https://img.shields.io/badge/Portfolio-Case%20Study-4F46E5?style=flat-square&logo=googlechrome&logoColor=white)](https://portfolio-2026-pi-green.vercel.app/projects/nouri-meal-journal)
+
+Nouri runs completely on your phone — **no backend, API token, local AI model, or computer is needed for daily use**. It is a privacy-first personal project (no Play Store release planned) featuring local Room persistence, CameraX + ML Kit barcode scanning, read-only Health Connect integration, optional AES-256-GCM encrypted backups, and EXIF-stripped meal photo handoff to your own AI chat app.
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+  subgraph UI["Android App (Kotlin + Jetpack Compose)"]
+    Screens["Today Dashboard / Food Log / Health / Profile"]
+    Camera["CameraX + Bundled ML Kit Barcode"]
+    Share["EXIF-Stripped Photo + Prompt Share Sheet"]
+  end
+
+  subgraph Data["On-Device Storage & Integrations"]
+    Room[("Room SQLite\n(Meals, Library, Targets)")]
+    HC["Health Connect SDK\n(Read-Only Aggregates & FHIR)"]
+    Backup["Backup Manager\n(ZIP v3 / Optional AES-256-GCM)"]
+  end
+
+  subgraph External["User-Controlled External"]
+    AIChat["User's AI Chat App\n(ChatGPT / Gemini / Claude)"]
+    OFF["Open Food Facts\n(Barcode Lookup)"]
+  end
+
+  Screens --> Room
+  Screens --> HC
+  Screens --> Backup
+  Camera --> OFF
+  Share -->|Explicit User Send| AIChat
+  AIChat -->|Copy/Paste JSON Reply| Screens
+```
 
 ## Meal photos with your AI chat
 
