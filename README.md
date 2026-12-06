@@ -1,5 +1,6 @@
 # Nouri — Personal Android Meal Journal
 
+[![Android CI](https://github.com/Ru-Rus/Nouri/actions/workflows/ci.yml/badge.svg)](https://github.com/Ru-Rus/Nouri/actions/workflows/ci.yml)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Android API 26+](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com/)
